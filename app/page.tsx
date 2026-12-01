@@ -286,7 +286,7 @@ function MadrasaDashboardContent() {
       <MadrasaFooter
         variant="dashboard"
         brandName={madrasaName}
-        helpline={madrasaHelpline}
+        helpline={"01321901053"}
         selectedMonth={selectedMonth}
         isSyncing={isSyncing}
         activeStudentCount={activeStudentCount}

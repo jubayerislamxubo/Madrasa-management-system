@@ -232,7 +232,7 @@ export default function MadrasaFooter({
               ক্লাউড স্ট্যাটাস
             </h2>
             <p className="text-xs leading-relaxed text-slate-400">
-              আপনার মাদ্রাসার ডেটা Supabase ক্লাউডে সুরক্ষিত ও স্বয়ংক্রিয়ভাবে সিঙ্ক হচ্ছে।
+              আপনার মাদ্রাসার ডেটা  সুরক্ষিত ও স্বয়ংক্রিয়ভাবে সিঙ্ক হচ্ছে।
             </p>
             <div className="flex flex-wrap gap-1.5 pt-1">
               <span className="inline-flex items-center gap-1 rounded-md border border-slate-800 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-emerald-400">

@@ -17,7 +17,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import MadrasaFooter from "@/components/MadrasaFooter";
 
-const OFFICE_HELPLINE = "+880 1872-454846";
+const OFFICE_HELPLINE = "01321901053";
 
 const FEATURES = [
   {

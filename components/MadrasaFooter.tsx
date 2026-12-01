@@ -28,7 +28,7 @@ interface MadrasaFooterProps {
 export default function MadrasaFooter({
   variant = "landing",
   brandName = "মাদ্রাসা হিসাব প্যানেল",
-  helpline = "+880 1872-454846",
+  helpline = "01321901053",
   selectedMonth,
   isSyncing = false,
   activeStudentCount = 0,

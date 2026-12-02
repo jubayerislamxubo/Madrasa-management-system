@@ -13,13 +13,6 @@ import {
   PiggyBank,
 } from "lucide-react";
 import {
-  ExternalExpense,
-  Student,
-  StudentFeePayment,
-  Teacher,
-  TeacherSalaryRecord,
-} from "@/types/madrasa";
-import {
   calculateMonthlyFinancialSummary,
   formatCurrency,
   formatMonthKey,
@@ -33,63 +26,21 @@ import MadrasaWorkspaceProvider, {
   useMadrasaWorkspace,
 } from "@/components/MadrasaWorkspaceProvider";
 
-const STORAGE_KEY = "madrasa_management_system_v1";
-
 function MadrasaDashboardContent() {
-  const {
-    madrasaId,
-    madrasaName,
-    madrasaHelpline,
-    workspaceData,
-    isSyncing,
-  } = useMadrasaWorkspace();
+  const { madrasaName, workspaceData, isSyncing } = useMadrasaWorkspace();
 
   const [selectedMonth, setSelectedMonth] = useState<string>(() =>
     formatMonthKey(new Date())
   );
-  const [students, setStudents] = useState<Student[]>(workspaceData.students);
-  const [teachers, setTeachers] = useState<Teacher[]>(workspaceData.teachers);
-  const [feePayments, setFeePayments] = useState<StudentFeePayment[]>(
-    workspaceData.feePayments
-  );
-  const [teacherRecords, setTeacherRecords] = useState<TeacherSalaryRecord[]>(
-    workspaceData.teacherRecords
-  );
-  const [expenses, setExpenses] = useState<ExternalExpense[]>(
-    workspaceData.expenses
-  );
 
-  useEffect(() => {
-    setStudents(workspaceData.students);
-    setTeachers(workspaceData.teachers);
-    setFeePayments(workspaceData.feePayments);
-    setTeacherRecords(workspaceData.teacherRecords);
-    setExpenses(workspaceData.expenses);
-  }, [madrasaId, workspaceData]);
-
-  useEffect(() => {
-    const syncFromStorage = () => {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed.students)) setStudents(parsed.students);
-        if (Array.isArray(parsed.teachers)) setTeachers(parsed.teachers);
-        if (Array.isArray(parsed.feePayments))
-          setFeePayments(parsed.feePayments);
-        if (Array.isArray(parsed.teacherRecords))
-          setTeacherRecords(parsed.teacherRecords);
-        if (Array.isArray(parsed.expenses)) setExpenses(parsed.expenses);
-      } catch {
-        // স্টোরেজ ত্রুটি হলে নিরাপদে উপেক্ষা করা হবে
-      }
-    };
-
-    window.addEventListener("madrasa-data-updated", syncFromStorage);
-    return () => {
-      window.removeEventListener("madrasa-data-updated", syncFromStorage);
-    };
-  }, []);
+  const {
+    students,
+    teachers,
+    feePayments,
+    teacherRecords,
+    teacherAttendance,
+    expenses,
+  } = workspaceData;
 
   const handleResetCurrentMonth = () => {
     setSelectedMonth(formatMonthKey(new Date()));
@@ -109,12 +60,14 @@ function MadrasaDashboardContent() {
   );
 
   const isSurplus = financialSummary.netSavingsOrSurplus >= 0;
-  const activeStudentCount = students.filter(
-    (s) => s.status === "active"
-  ).length;
-  const activeTeacherCount = teachers.filter(
-    (t) => t.status === "active"
-  ).length;
+  const activeStudentCount = useMemo(
+    () => students.filter((s) => s.status === "active").length,
+    [students]
+  );
+  const activeTeacherCount = useMemo(
+    () => teachers.filter((t) => t.status === "active").length,
+    [teachers]
+  );
 
   return (
     <div className="min-h-screen bg-slate-50/95 text-slate-900 flex flex-col">
@@ -187,7 +140,11 @@ function MadrasaDashboardContent() {
       </header>
 
       <main className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-7 sm:py-8 space-y-8 flex-1">
-        <PeopleManager students={students} teachers={teachers} />
+        <PeopleManager
+          students={students}
+          teachers={teachers}
+          attendanceRecords={teacherAttendance}
+        />
 
         <section
           aria-label="মাসিক আর্থিক সারসংক্ষেপ"

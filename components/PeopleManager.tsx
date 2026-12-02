@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useMemo } from "react";
 import Link from "next/link";
 import {
   Users,
@@ -11,80 +11,56 @@ import {
 import { Student, Teacher, TeacherAttendanceRecord } from "@/types/madrasa";
 import { formatMonthKey } from "@/lib/finance";
 
-const STORAGE_KEY = "madrasa_management_system_v1";
-
 interface PeopleManagerProps {
   students: Student[];
   teachers: Teacher[];
+  attendanceRecords?: TeacherAttendanceRecord[];
 }
 
 export default function PeopleManager({
   students,
   teachers,
+  attendanceRecords = [],
 }: PeopleManagerProps) {
-  const [attendanceRecords, setAttendanceRecords] = useState<
-    TeacherAttendanceRecord[]
-  >([]);
-
-  useEffect(() => {
-    const syncAttendance = () => {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed.teacherAttendance)) {
-          setAttendanceRecords(parsed.teacherAttendance);
-        }
-      } catch {
-        // ignore
-      }
-    };
-
-    syncAttendance();
-
-    const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY) {
-        syncAttendance();
-      }
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        syncAttendance();
-      }
-    };
-
-    window.addEventListener("storage", handleStorageChange);
-    window.addEventListener("focus", syncAttendance);
-    window.addEventListener("madrasa-data-updated", syncAttendance);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      window.removeEventListener("storage", handleStorageChange);
-      window.removeEventListener("focus", syncAttendance);
-      window.removeEventListener("madrasa-data-updated", syncAttendance);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, []);
-
-  const activeStudents = students.filter((s) => s.status === "active");
-  const cancelledStudents = students.filter((s) => s.status === "cancelled");
-  const residentialCount = activeStudents.filter((s) => s.isResidential).length;
+  const activeStudents = useMemo(
+    () => students.filter((s) => s.status === "active"),
+    [students]
+  );
+  const cancelledStudents = useMemo(
+    () => students.filter((s) => s.status === "cancelled"),
+    [students]
+  );
+  const residentialCount = useMemo(
+    () => activeStudents.filter((s) => s.isResidential).length,
+    [activeStudents]
+  );
   const nonResidentialCount = activeStudents.length - residentialCount;
 
-  const activeTeachers = teachers.filter((t) => t.status === "active");
-  const cancelledTeachers = teachers.filter((t) => t.status === "cancelled");
+  const activeTeachers = useMemo(
+    () => teachers.filter((t) => t.status === "active"),
+    [teachers]
+  );
+  const cancelledTeachers = useMemo(
+    () => teachers.filter((t) => t.status === "cancelled"),
+    [teachers]
+  );
 
   const currentMonth = formatMonthKey(new Date());
-  const monthAttendance = attendanceRecords.filter(
-    (r) => r.month === currentMonth
+  const monthAttendance = useMemo(
+    () => attendanceRecords.filter((r) => r.month === currentMonth),
+    [attendanceRecords, currentMonth]
   );
-  const presentInMonth = monthAttendance.filter(
-    (r) => r.status === "present"
-  ).length;
-  const absentOrLeaveInMonth = monthAttendance.filter(
-    (r) => r.status === "absent" || r.status === "leave"
-  ).length;
+  const presentInMonth = useMemo(
+    () => monthAttendance.filter((r) => r.status === "present").length,
+    [monthAttendance]
+  );
+  const absentOrLeaveInMonth = useMemo(
+    () =>
+      monthAttendance.filter(
+        (r) => r.status === "absent" || r.status === "leave"
+      ).length,
+    [monthAttendance]
+  );
 
   return (
     <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">

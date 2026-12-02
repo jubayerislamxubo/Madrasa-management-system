@@ -13,15 +13,19 @@ import { createClient } from "@/lib/supabase/client";
 import LandingPage from "@/components/LandingPage";
 import {
   ExternalExpense,
+  PersonStatus,
+  SalaryHistoryItem,
   Student,
   StudentFeePayment,
   Teacher,
   TeacherAttendanceRecord,
+  TeacherAttendanceStatus,
   TeacherSalaryRecord,
 } from "@/types/madrasa";
+import { getBanglaDayName } from "@/lib/finance";
 import { Building2, Loader2, LogOut, ShieldCheck } from "lucide-react";
 
-const STORAGE_KEY = "madrasa_management_system_v1";
+const DEFAULT_HELPLINE = "01321901053";
 
 export interface MadrasaWorkspaceData {
   students: Student[];
@@ -32,7 +36,7 @@ export interface MadrasaWorkspaceData {
   expenses: ExternalExpense[];
 }
 
-const EMPTY_WORKSPACE_DATA: MadrasaWorkspaceData = {
+export const EMPTY_WORKSPACE_DATA: MadrasaWorkspaceData = {
   students: [],
   teachers: [],
   feePayments: [],
@@ -48,7 +52,6 @@ interface MadrasaRow {
   name: string;
   address: string | null;
   helpline: string | null;
-  data: Partial<MadrasaWorkspaceData> | null;
 }
 
 interface MadrasaContextValue {
@@ -62,6 +65,7 @@ interface MadrasaContextValue {
   madrasaHelpline: string;
   workspaceData: MadrasaWorkspaceData;
   isSyncing: boolean;
+  refreshWorkspace: () => Promise<void>;
   signOut: () => Promise<void>;
   updateMadrasaInfo: (info: {
     name: string;
@@ -118,42 +122,179 @@ function getDisplayName(user: User | null): string {
   return String(rawName).trim() || "অ্যাডমিন";
 }
 
-function normalizeWorkspaceData(
-  raw: Partial<MadrasaWorkspaceData> | null | undefined
-): MadrasaWorkspaceData {
+function mapStudentRow(row: Record<string, unknown>): Student {
+  const extra =
+    row.extra_data && typeof row.extra_data === "object"
+      ? (row.extra_data as Record<string, unknown>)
+      : {};
+  const rawStatus = String(row.status || extra.status || "active");
+  const status: PersonStatus = rawStatus === "cancelled" ? "cancelled" : "active";
+  const joinedDate = String(
+    extra.joinedDate ||
+      row.admission_date ||
+      new Date().toISOString().slice(0, 10)
+  );
+  const monthlyFee = Number(row.monthly_fee ?? extra.monthlyFee ?? 0) || 0;
+
   return {
-    students: Array.isArray(raw?.students) ? raw.students : [],
-    teachers: Array.isArray(raw?.teachers) ? raw.teachers : [],
-    feePayments: Array.isArray(raw?.feePayments) ? raw.feePayments : [],
-    teacherRecords: Array.isArray(raw?.teacherRecords)
-      ? raw.teacherRecords
+    id: String(row.id),
+    name: String(row.full_name || extra.name || ""),
+    guardianName: String(row.guardian_name || extra.guardianName || "অভিভাবক"),
+    phone: String(row.phone || extra.phone || ""),
+    department: String(extra.department || "হিফজ"),
+    isResidential:
+      typeof extra.isResidential === "boolean"
+        ? extra.isResidential
+        : String(row.student_type || "residential") !== "non_residential",
+    monthlyFee,
+    joinedDate,
+    status,
+    cancelledDate:
+      typeof extra.cancelledDate === "string" ? extra.cancelledDate : undefined,
+    cancelReason:
+      typeof extra.cancelReason === "string" ? extra.cancelReason : undefined,
+    feeHistory: Array.isArray(extra.feeHistory)
+      ? (extra.feeHistory as SalaryHistoryItem[])
       : [],
-    teacherAttendance: Array.isArray(raw?.teacherAttendance)
-      ? raw.teacherAttendance
-      : [],
-    expenses: Array.isArray(raw?.expenses) ? raw.expenses : [],
   };
 }
 
-function readLocalWorkspace(): MadrasaWorkspaceData {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return EMPTY_WORKSPACE_DATA;
-    return normalizeWorkspaceData(JSON.parse(raw));
-  } catch {
-    return EMPTY_WORKSPACE_DATA;
-  }
+function mapTeacherRow(row: Record<string, unknown>): Teacher {
+  const extra =
+    row.extra_data && typeof row.extra_data === "object"
+      ? (row.extra_data as Record<string, unknown>)
+      : {};
+  const rawStatus = String(row.status || extra.status || "active");
+  const status: PersonStatus = rawStatus === "cancelled" ? "cancelled" : "active";
+  const joinedDate = String(
+    extra.joinedDate || row.joining_date || new Date().toISOString().slice(0, 10)
+  );
+  const monthlySalary =
+    Number(row.monthly_salary ?? extra.monthlySalary ?? 0) || 0;
+
+  return {
+    id: String(row.id),
+    name: String(row.full_name || extra.name || ""),
+    fatherName:
+      typeof extra.fatherName === "string" ? extra.fatherName : undefined,
+    address: typeof extra.address === "string" ? extra.address : undefined,
+    nidNumber:
+      typeof extra.nidNumber === "string" ? extra.nidNumber : undefined,
+    profileNote:
+      typeof extra.profileNote === "string" ? extra.profileNote : undefined,
+    designation: String(row.designation || extra.designation || "শিক্ষিকা"),
+    phone: String(row.phone || extra.phone || ""),
+    monthlySalary,
+    joinedDate,
+    status,
+    cancelledDate:
+      typeof extra.cancelledDate === "string" ? extra.cancelledDate : undefined,
+    cancelReason:
+      typeof extra.cancelReason === "string" ? extra.cancelReason : undefined,
+    salaryHistory: Array.isArray(extra.salaryHistory)
+      ? (extra.salaryHistory as SalaryHistoryItem[])
+      : [],
+  };
 }
 
-function writeLocalWorkspace(data: MadrasaWorkspaceData, emitEvent = true) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    if (emitEvent && typeof window !== "undefined") {
-      window.dispatchEvent(new Event("madrasa-data-updated"));
-    }
-  } catch {
-    // স্টোরেজ কোটা পূর্ণ হলে নিরাপদে উপেক্ষা করা হবে
-  }
+function mapFeePaymentRow(row: Record<string, unknown>): StudentFeePayment {
+  const paidDate = String(
+    row.paid_at
+      ? String(row.paid_at).slice(0, 10)
+      : new Date().toISOString().slice(0, 10)
+  );
+  const rawNote = typeof row.note === "string" ? row.note : "";
+  const isDueSettlement = rawNote.includes("[DUE_SETTLEMENT]");
+  const cleanNote = rawNote.replace("[DUE_SETTLEMENT]", "").trim() || undefined;
+
+  return {
+    id: String(row.id),
+    studentId: String(row.student_id),
+    month: String(row.month_key || paidDate.slice(0, 7)),
+    amountPaid: Number(row.paid_amount) || 0,
+    isDueSettlement,
+    paidDate,
+    dayName: getBanglaDayName(paidDate),
+    note: cleanNote,
+  };
+}
+
+function mapTeacherPayrollRow(
+  row: Record<string, unknown>
+): TeacherSalaryRecord {
+  const paidDate = String(
+    row.payment_date || new Date().toISOString().slice(0, 10)
+  );
+  const rawNote = typeof row.note === "string" ? row.note : "";
+  const bonusMatch = rawNote.match(/\[BONUS_REASON:(.*?)\]/);
+  const bonusReason = bonusMatch ? bonusMatch[1].trim() || undefined : undefined;
+  const cleanNote =
+    rawNote.replace(/\[BONUS_REASON:.*?\]/g, "").trim() || undefined;
+
+  return {
+    id: String(row.id),
+    teacherId: String(row.teacher_id),
+    month: String(row.month_key || paidDate.slice(0, 7)),
+    amountGiven: Number(row.paid_salary) || 0,
+    bonusAmount: Number(row.bonus_amount) || 0,
+    bonusReason,
+    paidDate,
+    dayName: getBanglaDayName(paidDate),
+    note: cleanNote,
+  };
+}
+
+function mapAttendanceRow(
+  row: Record<string, unknown>
+): TeacherAttendanceRecord {
+  const dateStr = String(
+    row.attendance_date || new Date().toISOString().slice(0, 10)
+  );
+  const rawStatus = String(row.status || "present");
+  const status: TeacherAttendanceStatus =
+    rawStatus === "absent" || rawStatus === "leave" || rawStatus === "late"
+      ? rawStatus
+      : "present";
+
+  return {
+    id: String(row.id),
+    teacherId: String(row.teacher_id),
+    date: dateStr,
+    month: String(row.month_key || dateStr.slice(0, 7)),
+    dayName: getBanglaDayName(dateStr),
+    status,
+    note: typeof row.note === "string" && row.note ? row.note : undefined,
+  };
+}
+
+function mapExpenseRow(row: Record<string, unknown>): ExternalExpense {
+  const expenseDate = String(
+    row.expense_date || new Date().toISOString().slice(0, 10)
+  );
+  const totalAmount = Number(row.total_amount) || 0;
+  const paidAmount = Number(row.paid_amount) || 0;
+  const dueAmount =
+    row.due_amount !== undefined && row.due_amount !== null
+      ? Number(row.due_amount) || 0
+      : Math.max(0, totalAmount - paidAmount);
+
+  const rawNote = typeof row.note === "string" ? row.note : "";
+  const reasonMatch = rawNote.match(/\[DUE_REASON:(.*?)\]/);
+  const dueReason = reasonMatch ? reasonMatch[1].trim() || undefined : undefined;
+  const cleanNote =
+    rawNote.replace(/\[DUE_REASON:.*?\]/g, "").trim() || undefined;
+
+  return {
+    id: String(row.id),
+    category: String(row.category || "general"),
+    title: String(row.title || cleanNote || "খরচ"),
+    totalAmount,
+    paidAmount,
+    dueAmount,
+    dueReason,
+    expenseDate,
+    dayName: getBanglaDayName(expenseDate),
+  };
 }
 
 export default function MadrasaWorkspaceProvider({
@@ -174,26 +315,106 @@ export default function MadrasaWorkspaceProvider({
   const [needsSetup, setNeedsSetup] = useState(false);
   const [setupName, setSetupName] = useState("");
   const [setupAddress, setSetupAddress] = useState("");
-  const [setupHelpline, setSetupHelpline] = useState("+880 1872-454846");
+  const [setupHelpline, setSetupHelpline] = useState(DEFAULT_HELPLINE);
   const [setupSaving, setSetupSaving] = useState(false);
   const [setupError, setSetupError] = useState("");
 
   const [workspaceData, setWorkspaceData] =
     useState<MadrasaWorkspaceData>(EMPTY_WORKSPACE_DATA);
 
+  const fetchRelationalWorkspace = useCallback(
+    async (mId: string, ownerId: string) => {
+      setIsSyncing(true);
+      try {
+        const [stuRes, tchRes, feeRes, payRes, attRes, expRes] =
+          await Promise.all([
+            supabase
+              .from("students")
+              .select("*")
+              .eq("madrasa_id", mId)
+              .eq("owner_id", ownerId)
+              .order("created_at", { ascending: false }),
+            supabase
+              .from("teachers")
+              .select("*")
+              .eq("madrasa_id", mId)
+              .eq("owner_id", ownerId)
+              .order("created_at", { ascending: false }),
+            supabase
+              .from("fee_payments")
+              .select("*")
+              .eq("madrasa_id", mId)
+              .eq("owner_id", ownerId)
+              .order("created_at", { ascending: false }),
+            supabase
+              .from("teacher_payroll")
+              .select("*")
+              .eq("madrasa_id", mId)
+              .eq("owner_id", ownerId)
+              .order("created_at", { ascending: false }),
+            supabase
+              .from("teacher_attendance")
+              .select("*")
+              .eq("madrasa_id", mId)
+              .eq("owner_id", ownerId)
+              .order("attendance_date", { ascending: false }),
+            supabase
+              .from("expenses")
+              .select("*")
+              .eq("madrasa_id", mId)
+              .eq("owner_id", ownerId)
+              .order("expense_date", { ascending: false }),
+          ]);
+
+        setWorkspaceData({
+          students: Array.isArray(stuRes.data)
+            ? stuRes.data.map((r) =>
+                mapStudentRow(r as Record<string, unknown>)
+              )
+            : [],
+          teachers: Array.isArray(tchRes.data)
+            ? tchRes.data.map((r) =>
+                mapTeacherRow(r as Record<string, unknown>)
+              )
+            : [],
+          feePayments: Array.isArray(feeRes.data)
+            ? feeRes.data.map((r) =>
+                mapFeePaymentRow(r as Record<string, unknown>)
+              )
+            : [],
+          teacherRecords: Array.isArray(payRes.data)
+            ? payRes.data.map((r) =>
+                mapTeacherPayrollRow(r as Record<string, unknown>)
+              )
+            : [],
+          teacherAttendance: Array.isArray(attRes.data)
+            ? attRes.data.map((r) =>
+                mapAttendanceRow(r as Record<string, unknown>)
+              )
+            : [],
+          expenses: Array.isArray(expRes.data)
+            ? expRes.data.map((r) =>
+                mapExpenseRow(r as Record<string, unknown>)
+              )
+            : [],
+        });
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [supabase]
+  );
+
   const loadOrCreateMadrasa = useCallback(
     async (authUser: User) => {
       setLoadingWorkspace(true);
       setSetupError("");
-
-      // আগের সেশনের ডেটা লিক হওয়া ঠেকাতে আগে লোকাল স্টেট পরিষ্কার করা হয়
-      writeLocalWorkspace(EMPTY_WORKSPACE_DATA, false);
       setWorkspaceData(EMPTY_WORKSPACE_DATA);
 
       try {
         const { data: existing, error } = await supabase
           .from("madrasas")
-          .select("*")
+          .select("id, owner_id, owner_email, name, address, helpline")
           .eq("owner_id", authUser.id)
           .maybeSingle();
 
@@ -203,19 +424,16 @@ export default function MadrasaWorkspaceProvider({
 
         if (existing) {
           const row = existing as MadrasaRow;
-          const normalized = normalizeWorkspaceData(row.data);
           setMadrasaRow(row);
-          setWorkspaceData(normalized);
-          writeLocalWorkspace(normalized, true);
           setNeedsSetup(false);
+          await fetchRelationalWorkspace(row.id, authUser.id);
         } else {
-          // নতুন Gmail ব্যবহারকারী: মাদ্রাসার নাম সেটআপ (Onboarding) দেখাবে
           setMadrasaRow(null);
           const suggestedName =
             (authUser.user_metadata?.full_name as string | undefined) || "";
           setSetupName(suggestedName ? `${suggestedName} — মাদ্রাসা` : "");
           setSetupAddress("");
-          setSetupHelpline("+880 1872-454846");
+          setSetupHelpline(DEFAULT_HELPLINE);
           setNeedsSetup(true);
         }
       } catch (err) {
@@ -228,7 +446,7 @@ export default function MadrasaWorkspaceProvider({
         setLoadingWorkspace(false);
       }
     },
-    [supabase]
+    [supabase, fetchRelationalWorkspace]
   );
 
   useEffect(() => {
@@ -244,7 +462,6 @@ export default function MadrasaWorkspaceProvider({
         if (currentUser) {
           await loadOrCreateMadrasa(currentUser);
         } else {
-          writeLocalWorkspace(EMPTY_WORKSPACE_DATA, false);
           setMadrasaRow(null);
           setNeedsSetup(false);
         }
@@ -264,7 +481,6 @@ export default function MadrasaWorkspaceProvider({
       if (nextUser) {
         await loadOrCreateMadrasa(nextUser);
       } else {
-        writeLocalWorkspace(EMPTY_WORKSPACE_DATA, false);
         setMadrasaRow(null);
         setWorkspaceData(EMPTY_WORKSPACE_DATA);
         setNeedsSetup(false);
@@ -278,42 +494,21 @@ export default function MadrasaWorkspaceProvider({
     };
   }, [supabase, loadOrCreateMadrasa]);
 
-  // সাব-পেজগুলো localStorage আপডেট করলে Supabase-এ সিঙ্ক করা
+  const refreshWorkspace = useCallback(async () => {
+    if (!user || !madrasaRow) return;
+    await fetchRelationalWorkspace(madrasaRow.id, user.id);
+  }, [user, madrasaRow, fetchRelationalWorkspace]);
+
   useEffect(() => {
     if (!user || !madrasaRow || needsSetup) return;
-
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    const pushToCloud = async () => {
-      const latest = readLocalWorkspace();
-      setWorkspaceData(latest);
-      setIsSyncing(true);
-      try {
-        const { error } = await supabase
-          .from("madrasas")
-          .update({ data: latest })
-          .eq("id", madrasaRow.id)
-          .eq("owner_id", user.id);
-
-        if (!error) {
-          setMadrasaRow((prev) => (prev ? { ...prev, data: latest } : prev));
-        }
-      } finally {
-        setIsSyncing(false);
-      }
+    const handleUpdate = () => {
+      void fetchRelationalWorkspace(madrasaRow.id, user.id);
     };
-
-    const handleLocalUpdate = () => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(pushToCloud, 250);
-    };
-
-    window.addEventListener("madrasa-data-updated", handleLocalUpdate);
+    window.addEventListener("madrasa-data-updated", handleUpdate);
     return () => {
-      if (timer) clearTimeout(timer);
-      window.removeEventListener("madrasa-data-updated", handleLocalUpdate);
+      window.removeEventListener("madrasa-data-updated", handleUpdate);
     };
-  }, [user, madrasaRow, needsSetup, supabase]);
+  }, [user, madrasaRow, needsSetup, fetchRelationalWorkspace]);
 
   const handleCompleteSetup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -335,10 +530,9 @@ export default function MadrasaWorkspaceProvider({
           owner_email: user.email || "",
           name: cleanName,
           address: setupAddress.trim(),
-          helpline: setupHelpline.trim() || "+880 1872-454846",
-          data: EMPTY_WORKSPACE_DATA,
+          helpline: setupHelpline.trim() || DEFAULT_HELPLINE,
         })
-        .select("*")
+        .select("id, owner_id, owner_email, name, address, helpline")
         .single();
 
       if (error) throw error;
@@ -346,7 +540,6 @@ export default function MadrasaWorkspaceProvider({
       const row = inserted as MadrasaRow;
       setMadrasaRow(row);
       setWorkspaceData(EMPTY_WORKSPACE_DATA);
-      writeLocalWorkspace(EMPTY_WORKSPACE_DATA, true);
       setNeedsSetup(false);
     } catch (err) {
       setSetupError(
@@ -371,7 +564,7 @@ export default function MadrasaWorkspaceProvider({
         })
         .eq("id", madrasaRow.id)
         .eq("owner_id", user.id)
-        .select("*")
+        .select("id, owner_id, owner_email, name, address, helpline")
         .single();
 
       if (!error && updated) {
@@ -382,7 +575,6 @@ export default function MadrasaWorkspaceProvider({
   );
 
   const signOut = useCallback(async () => {
-    writeLocalWorkspace(EMPTY_WORKSPACE_DATA, false);
     setMadrasaRow(null);
     setWorkspaceData(EMPTY_WORKSPACE_DATA);
     setNeedsSetup(false);
@@ -496,7 +688,7 @@ export default function MadrasaWorkspaceProvider({
                 type="text"
                 value={setupHelpline}
                 onChange={(e) => setSetupHelpline(e.target.value)}
-                placeholder="+880 1872-454846"
+                placeholder={DEFAULT_HELPLINE}
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:outline-none focus:border-emerald-700"
               />
             </div>
@@ -527,9 +719,10 @@ export default function MadrasaWorkspaceProvider({
         madrasaId: madrasaRow?.id ?? null,
         madrasaName: madrasaRow?.name || "আমার মাদ্রাসা",
         madrasaAddress: madrasaRow?.address || "",
-        madrasaHelpline: madrasaRow?.helpline || "+880 1872-454846",
+        madrasaHelpline: madrasaRow?.helpline || DEFAULT_HELPLINE,
         workspaceData,
         isSyncing,
+        refreshWorkspace,
         signOut,
         updateMadrasaInfo,
       }}

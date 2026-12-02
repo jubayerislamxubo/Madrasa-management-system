@@ -10,15 +10,15 @@ import {
   CheckCircle2,
   Users,
   Wallet,
+  Loader2,
+  AlertTriangle,
 } from "lucide-react";
-import {
-  Teacher,
-  TeacherAttendanceRecord,
-  TeacherAttendanceStatus,
-} from "@/types/madrasa";
+import { createClient } from "@/lib/supabase/client";
+import { TeacherAttendanceStatus } from "@/types/madrasa";
 import { formatMonthKey, getBanglaDayName } from "@/lib/finance";
-
-const STORAGE_KEY = "madrasa_management_system_v1";
+import MadrasaWorkspaceProvider, {
+  useMadrasaWorkspace,
+} from "@/components/MadrasaWorkspaceProvider";
 
 const STATUS_LABEL: Record<TeacherAttendanceStatus, string> = {
   present: "উপস্থিত",
@@ -34,15 +34,19 @@ const STATUS_BADGE: Record<TeacherAttendanceStatus, string> = {
   late: "bg-slate-100 text-slate-700 border border-slate-200",
 };
 
-export default function TeacherAttendancePage() {
+function TeacherAttendanceContent() {
+  const supabase = useMemo(() => createClient(), []);
+  const { user, madrasaId, workspaceData, refreshWorkspace } =
+    useMadrasaWorkspace();
+
+  const { teachers, teacherAttendance: records } = workspaceData;
+
   const [selectedMonth, setSelectedMonth] = useState<string>(() =>
     formatMonthKey(new Date())
   );
   const [attendanceDate, setAttendanceDate] = useState<string>(() =>
     new Date().toISOString().slice(0, 10)
   );
-  const [teachers, setTeachers] = useState<Teacher[]>([]);
-  const [records, setRecords] = useState<TeacherAttendanceRecord[]>([]);
 
   const [draftStatusMap, setDraftStatusMap] = useState<
     Record<string, TeacherAttendanceStatus>
@@ -52,80 +56,21 @@ export default function TeacherAttendancePage() {
     "all" | TeacherAttendanceStatus
   >("all");
   const [savedNotice, setSavedNotice] = useState<string>("");
+  const [errorNotice, setErrorNotice] = useState<string>("");
+  const [isSaving, setIsSaving] = useState<boolean>(false);
 
   const initializedForDateRef = useRef<string>("");
-
-  const persistAttendanceToStorage = (nextRecords: TeacherAttendanceRecord[]) => {
-    try {
-      const existingRaw = localStorage.getItem(STORAGE_KEY);
-      const existing = existingRaw ? JSON.parse(existingRaw) : {};
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          ...existing,
-          teacherAttendance: nextRecords,
-        })
-      );
-      window.dispatchEvent(new Event("madrasa-data-updated"));
-    } catch {
-      // স্টোরেজ কোটা পূর্ণ হলে নিরাপদে উপেক্ষা করা হবে
-    }
-  };
-
-  useEffect(() => {
-    const syncFromStorage = () => {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed.teachers)) {
-          setTeachers(parsed.teachers);
-        }
-        if (Array.isArray(parsed.teacherAttendance)) {
-          setRecords(parsed.teacherAttendance);
-        }
-      } catch {
-        // স্টোরেজ ত্রুটি হলে ডিফল্ট স্টেট ব্যবহৃত হবে
-      }
-    };
-
-    syncFromStorage();
-
-    const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY) {
-        initializedForDateRef.current = "";
-        syncFromStorage();
-      }
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        syncFromStorage();
-      }
-    };
-
-    window.addEventListener("storage", handleStorageChange);
-    window.addEventListener("focus", syncFromStorage);
-    window.addEventListener("madrasa-data-updated", syncFromStorage);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      window.removeEventListener("storage", handleStorageChange);
-      window.removeEventListener("focus", syncFromStorage);
-      window.removeEventListener("madrasa-data-updated", syncFromStorage);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, []);
 
   const activeTeachers = useMemo(
     () => teachers.filter((t) => t.status === "active"),
     [teachers]
   );
 
-  // শুধুমাত্র তারিখ বদলালে বা প্রথমবার শিক্ষিকা লোড হলে ড্রাফট সেট করবে
   useEffect(() => {
     if (activeTeachers.length === 0) return;
-    const initKey = `${attendanceDate}::${activeTeachers.map((t) => t.id).join(",")}`;
+    const initKey = `${attendanceDate}::${activeTeachers
+      .map((t) => t.id)
+      .join(",")}`;
     if (initializedForDateRef.current === initKey) return;
 
     const nextStatus: Record<string, TeacherAttendanceStatus> = {};
@@ -159,33 +104,52 @@ export default function TeacherAttendancePage() {
     setDraftStatusMap(allPresent);
   };
 
-  const handleSaveAttendance = (e: React.FormEvent) => {
+  const handleSaveAttendance = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!attendanceDate || activeTeachers.length === 0) return;
+    if (!user || !madrasaId || !attendanceDate || activeTeachers.length === 0)
+      return;
 
     const monthKey = attendanceDate.slice(0, 7);
     const dayName = getBanglaDayName(attendanceDate);
 
-    const otherDays = records.filter((r) => r.date !== attendanceDate);
-    const forDay: TeacherAttendanceRecord[] = activeTeachers.map((t) => ({
-      id: `att-${t.id}-${attendanceDate}`,
-      teacherId: t.id,
-      date: attendanceDate,
-      month: monthKey,
-      dayName,
+    const payload = activeTeachers.map((t) => ({
+      madrasa_id: madrasaId,
+      owner_id: user.id,
+      teacher_id: t.id,
+      attendance_date: attendanceDate,
+      month_key: monthKey,
       status: draftStatusMap[t.id] || "present",
-      note: (draftNoteMap[t.id] || "").trim() || undefined,
+      note: (draftNoteMap[t.id] || "").trim() || null,
     }));
 
-    const nextRecords = [...forDay, ...otherDays];
-    setRecords(nextRecords);
-    setSelectedMonth(monthKey);
-    persistAttendanceToStorage(nextRecords);
+    setIsSaving(true);
+    setErrorNotice("");
+    try {
+      const { error } = await supabase
+        .from("teacher_attendance")
+        .upsert(payload, {
+          onConflict: "teacher_id,attendance_date",
+        });
 
-    setSavedNotice(
-      `${attendanceDate} (${dayName || "বার"}) তারিখের ${activeTeachers.length} জন শিক্ষিকার হাজিরা সংরক্ষিত হয়েছে।`
-    );
-    setTimeout(() => setSavedNotice(""), 3000);
+      if (error) throw error;
+
+      await refreshWorkspace();
+      setSelectedMonth(monthKey);
+      setSavedNotice(
+        `${attendanceDate} (${dayName || "বার"}) তারিখের ${
+          activeTeachers.length
+        } জন শিক্ষিকার হাজিরা ডাটাবেজে সংরক্ষিত হয়েছে।`
+      );
+      setTimeout(() => setSavedNotice(""), 3500);
+    } catch (err) {
+      setErrorNotice(
+        err instanceof Error
+          ? err.message
+          : "হাজিরা সংরক্ষণ করতে সমস্যা হয়েছে।"
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const monthSummary = useMemo(() => {
@@ -221,8 +185,15 @@ export default function TeacherAttendancePage() {
       });
   }, [records, selectedMonth, logStatusFilter]);
 
-  const getTeacherName = (id: string) =>
-    teachers.find((t) => t.id === id)?.name || "অজানা শিক্ষিকা";
+  const teacherNameMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const t of teachers) {
+      map[t.id] = t.name;
+    }
+    return map;
+  }, [teachers]);
+
+  const getTeacherName = (id: string) => teacherNameMap[id] || "অজানা শিক্ষিকা";
 
   const toggleStatusFilter = (status: TeacherAttendanceStatus) => {
     setLogStatusFilter((prev) => (prev === status ? "all" : status));
@@ -404,6 +375,13 @@ export default function TeacherAttendancePage() {
             </div>
           )}
 
+          {errorNotice && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-800 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-700 shrink-0" />
+              {errorNotice}
+            </div>
+          )}
+
           <div className="divide-y divide-slate-100">
             {activeTeachers.map((teacher) => {
               const currentStatus = draftStatusMap[teacher.id] || "present";
@@ -482,10 +460,14 @@ export default function TeacherAttendancePage() {
           <div className="pt-2 flex justify-end">
             <button
               type="submit"
-              disabled={activeTeachers.length === 0}
+              disabled={activeTeachers.length === 0 || isSaving}
               className="inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold px-4 py-2 transition cursor-pointer"
             >
-              <Save className="w-4 h-4" />
+              {isSaving ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Save className="w-4 h-4" />
+              )}
               হাজিরা সংরক্ষণ করুন
             </button>
           </div>
@@ -568,5 +550,13 @@ export default function TeacherAttendancePage() {
         </section>
       </main>
     </div>
+  );
+}
+
+export default function TeacherAttendancePage() {
+  return (
+    <MadrasaWorkspaceProvider>
+      <TeacherAttendanceContent />
+    </MadrasaWorkspaceProvider>
   );
 }

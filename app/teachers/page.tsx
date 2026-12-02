@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -26,21 +26,22 @@ import {
   Sparkles,
   ClockAlert,
   CheckCircle2,
+  AlertTriangle,
+  Loader2,
 } from "lucide-react";
-import {
-  Teacher,
-  TeacherAttendanceRecord,
-  TeacherSalaryRecord,
-} from "@/types/madrasa";
+import { createClient } from "@/lib/supabase/client";
+import { SalaryHistoryItem, Teacher } from "@/types/madrasa";
 import {
   formatCurrency,
   formatMonthKey,
   getBanglaDayName,
   getTeacherSalaryForMonth,
 } from "@/lib/finance";
+import MadrasaWorkspaceProvider, {
+  useMadrasaWorkspace,
+} from "@/components/MadrasaWorkspaceProvider";
 
-const STORAGE_KEY = "madrasa_management_system_v1";
-const INITIAL_PAGE_SIZE = 6;
+const INITIAL_PAGE_SIZE = 10;
 
 function buildMonthRange(startMonth: string, endMonth: string): string[] {
   if (!startMonth || !endMonth || startMonth > endMonth) return [];
@@ -65,18 +66,24 @@ function buildMonthRange(startMonth: string, endMonth: string): string[] {
   return months;
 }
 
-export default function TeachersPage() {
+function TeachersPortalContent() {
+  const supabase = useMemo(() => createClient(), []);
+  const { user, madrasaId, workspaceData, refreshWorkspace } =
+    useMadrasaWorkspace();
+
+  const {
+    teachers,
+    teacherRecords,
+    teacherAttendance: attendanceRecords,
+  } = workspaceData;
+
   const currentMonthKey = formatMonthKey(new Date());
   const [selectedMonth, setSelectedMonth] = useState<string>(() =>
     formatMonthKey(new Date())
   );
-  const [teachers, setTeachers] = useState<Teacher[]>([]);
-  const [teacherRecords, setTeacherRecords] = useState<TeacherSalaryRecord[]>([]);
-  const [attendanceRecords, setAttendanceRecords] = useState<
-    TeacherAttendanceRecord[]
-  >([]);
-  const [isHydrated, setIsHydrated] = useState(false);
   const [actionNotice, setActionNotice] = useState<string>("");
+  const [errorNotice, setErrorNotice] = useState<string>("");
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   const [statusFilter, setStatusFilter] = useState<
     "all" | "active" | "cancelled"
@@ -84,7 +91,7 @@ export default function TeachersPage() {
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [visibleCount, setVisibleCount] = useState<number>(INITIAL_PAGE_SIZE);
 
-  // নির্বাচিত শিক্ষিকার সম্পূর্ণ প্রোফাইল ও হিস্ট্রি ড্রয়ার/মডাল
+  // নির্বাচিত শিক্ষিকার সম্পূর্ণ প্রোফাইল ও হিস্ট্রি ড্রয়ার
   const [selectedTeacherId, setSelectedTeacherId] = useState<string | null>(
     null
   );
@@ -115,206 +122,238 @@ export default function TeachersPage() {
   );
   const [cancelReason, setCancelReason] = useState<string>("");
 
-  const persistTeachersAndNotify = (nextTeachers: Teacher[]) => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const existing = raw ? JSON.parse(raw) : {};
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          ...existing,
-          teachers: nextTeachers,
-        })
-      );
-      window.dispatchEvent(new Event("madrasa-data-updated"));
-    } catch {
-      // স্টোরেজ ত্রুটি হলে নিরাপদে উপেক্ষা করা হবে
-    }
-  };
-
   const showNotice = (msg: string) => {
+    setErrorNotice("");
     setActionNotice(msg);
-    setTimeout(() => setActionNotice(""), 3000);
+    setTimeout(() => setActionNotice(""), 3500);
   };
 
-  useEffect(() => {
-    const syncFromStorage = () => {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed.teachers)) setTeachers(parsed.teachers);
-        if (Array.isArray(parsed.teacherRecords))
-          setTeacherRecords(parsed.teacherRecords);
-        if (Array.isArray(parsed.teacherAttendance))
-          setAttendanceRecords(parsed.teacherAttendance);
-        else if (Array.isArray(parsed.attendanceRecords))
-          setAttendanceRecords(parsed.attendanceRecords);
-      } catch {
-        // স্টোরেজ ত্রুটি হলে ডিফল্ট স্টেট ব্যবহৃত হবে
-      } finally {
-        setIsHydrated(true);
-      }
-    };
+  const showError = (msg: string) => {
+    setActionNotice("");
+    setErrorNotice(msg);
+    setTimeout(() => setErrorNotice(""), 4500);
+  };
 
-    syncFromStorage();
+  const buildTeacherExtraData = (tch: Teacher) => ({
+    name: tch.name,
+    fatherName: tch.fatherName,
+    address: tch.address,
+    nidNumber: tch.nidNumber,
+    profileNote: tch.profileNote,
+    designation: tch.designation,
+    phone: tch.phone,
+    monthlySalary: tch.monthlySalary,
+    joinedDate: tch.joinedDate,
+    status: tch.status,
+    cancelledDate: tch.cancelledDate,
+    cancelReason: tch.cancelReason,
+    salaryHistory: tch.salaryHistory || [],
+  });
 
-    const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY) {
-        syncFromStorage();
-      }
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        syncFromStorage();
-      }
-    };
-
-    window.addEventListener("storage", handleStorageChange);
-    window.addEventListener("focus", syncFromStorage);
-    window.addEventListener("madrasa-data-updated", syncFromStorage);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      window.removeEventListener("storage", handleStorageChange);
-      window.removeEventListener("focus", syncFromStorage);
-      window.removeEventListener("madrasa-data-updated", syncFromStorage);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!isHydrated) return;
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const existing = raw ? JSON.parse(raw) : {};
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          ...existing,
-          teachers,
-        })
-      );
-    } catch {
-      // কোটা পূর্ণ হলে নিরাপদে উপেক্ষা করা হবে
-    }
-  }, [isHydrated, teachers]);
-
-  const handleAddTeacher = (e: React.FormEvent) => {
+  const handleAddTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user || !madrasaId) return;
     const cleanName = name.trim();
     if (!cleanName) return;
+
     const salNum = Math.max(0, Number(monthlySalary) || 0);
     const effectiveJoinedDate = joinedDate || `${selectedMonth}-01`;
+    const cleanDesignation = designation.trim() || "শিক্ষিকা";
+    const cleanPhone = phone.trim();
 
-    const newTch: Teacher = {
-      id: `tch-${Date.now()}`,
-      name: cleanName,
-      fatherName: fatherName.trim() || undefined,
-      address: address.trim() || undefined,
-      nidNumber: nidNumber.trim() || undefined,
-      profileNote: profileNote.trim() || undefined,
-      designation: designation.trim() || "শিক্ষিকা",
-      phone: phone.trim(),
-      monthlySalary: salNum,
-      joinedDate: effectiveJoinedDate,
-      status: "active",
-      salaryHistory: [
-        {
-          id: `sh-${Date.now()}`,
-          previousAmount: 0,
-          newAmount: salNum,
-          effectiveMonth: effectiveJoinedDate.slice(0, 7),
-          changedAt: new Date().toISOString(),
-          note: "নতুন নিয়োগ",
+    const initialHistory: SalaryHistoryItem[] = [
+      {
+        id: `sh-${Date.now()}`,
+        previousAmount: 0,
+        newAmount: salNum,
+        effectiveMonth: effectiveJoinedDate.slice(0, 7),
+        changedAt: new Date().toISOString(),
+        note: "নতুন নিয়োগ",
+      },
+    ];
+
+    setIsSubmitting(true);
+    try {
+      const { error } = await supabase.from("teachers").insert({
+        madrasa_id: madrasaId,
+        owner_id: user.id,
+        full_name: cleanName,
+        designation: cleanDesignation,
+        phone: cleanPhone,
+        monthly_salary: salNum,
+        joining_date: effectiveJoinedDate,
+        status: "active",
+        extra_data: {
+          name: cleanName,
+          fatherName: fatherName.trim() || undefined,
+          address: address.trim() || undefined,
+          nidNumber: nidNumber.trim() || undefined,
+          profileNote: profileNote.trim() || undefined,
+          designation: cleanDesignation,
+          phone: cleanPhone,
+          monthlySalary: salNum,
+          joinedDate: effectiveJoinedDate,
+          status: "active",
+          salaryHistory: initialHistory,
         },
-      ],
-    };
+      });
 
-    const nextTeachers = [newTch, ...teachers];
-    setTeachers(nextTeachers);
-    persistTeachersAndNotify(nextTeachers);
+      if (error) throw error;
 
-    setName("");
-    setFatherName("");
-    setPhone("");
-    setAddress("");
-    setNidNumber("");
-    setProfileNote("");
-    setMonthlySalary("");
-    showNotice(
-      `নতুন শিক্ষিকা "${cleanName}" যুক্ত হয়েছে এবং ড্যাশবোর্ড ও বেতন পেজে সিঙ্ক হয়েছে।`
-    );
+      await refreshWorkspace();
+      setName("");
+      setFatherName("");
+      setPhone("");
+      setAddress("");
+      setNidNumber("");
+      setProfileNote("");
+      setMonthlySalary("");
+      showNotice(
+        `নতুন শিক্ষিকা "${cleanName}" ডাটাবেজে যুক্ত হয়েছে এবং সিঙ্ক হয়েছে।`
+      );
+    } catch (err) {
+      showError(
+        err instanceof Error ? err.message : "শিক্ষিকা যুক্ত করতে সমস্যা হয়েছে।"
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleCancelTeacher = (id: string) => {
-    const nextTeachers = teachers.map((t) =>
-      t.id === id
-        ? {
-            ...t,
-            status: "cancelled" as const,
-            cancelledDate: cancelDate,
-            cancelReason: cancelReason.trim() || "বাতিল করা হয়েছে",
-          }
-        : t
-    );
-    setTeachers(nextTeachers);
-    persistTeachersAndNotify(nextTeachers);
-    setCancellingId(null);
-    setCancelReason("");
-    showNotice("শিক্ষিকার নিয়োগ বাতিল করা হয়েছে।");
+  const handleCancelTeacher = async (teacher: Teacher) => {
+    if (!user || !madrasaId) return;
+    const reason = cancelReason.trim() || "বাতিল করা হয়েছে";
+
+    setIsSubmitting(true);
+    try {
+      const updatedTeacher: Teacher = {
+        ...teacher,
+        status: "cancelled",
+        cancelledDate: cancelDate,
+        cancelReason: reason,
+      };
+
+      const { error } = await supabase
+        .from("teachers")
+        .update({
+          status: "cancelled",
+          extra_data: buildTeacherExtraData(updatedTeacher),
+        })
+        .eq("id", teacher.id)
+        .eq("madrasa_id", madrasaId)
+        .eq("owner_id", user.id);
+
+      if (error) throw error;
+
+      await refreshWorkspace();
+      setCancellingId(null);
+      setCancelReason("");
+      showNotice("শিক্ষিকার নিয়োগ বাতিল করা হয়েছে।");
+    } catch (err) {
+      showError(
+        err instanceof Error ? err.message : "নিয়োগ বাতিল করতে সমস্যা হয়েছে।"
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleRestoreTeacher = (id: string) => {
-    const nextTeachers = teachers.map((t) =>
-      t.id === id
-        ? {
-            ...t,
-            status: "active" as const,
-            cancelledDate: undefined,
-            cancelReason: undefined,
-          }
-        : t
-    );
-    setTeachers(nextTeachers);
-    persistTeachersAndNotify(nextTeachers);
-    showNotice("শিক্ষিকা পুনরায় সক্রিয় করা হয়েছে।");
+  const handleRestoreTeacher = async (teacher: Teacher) => {
+    if (!user || !madrasaId) return;
+    setIsSubmitting(true);
+    try {
+      const updatedTeacher: Teacher = {
+        ...teacher,
+        status: "active",
+        cancelledDate: undefined,
+        cancelReason: undefined,
+      };
+
+      const { error } = await supabase
+        .from("teachers")
+        .update({
+          status: "active",
+          extra_data: buildTeacherExtraData(updatedTeacher),
+        })
+        .eq("id", teacher.id)
+        .eq("madrasa_id", madrasaId)
+        .eq("owner_id", user.id);
+
+      if (error) throw error;
+
+      await refreshWorkspace();
+      showNotice("শিক্ষিকা পুনরায় সক্রিয় করা হয়েছে।");
+    } catch (err) {
+      showError(
+        err instanceof Error
+          ? err.message
+          : "শিক্ষিকা সক্রিয় করতে সমস্যা হয়েছে।"
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleSaveSalaryEdit = (id: string) => {
+  const handleSaveSalaryEdit = async (teacher: Teacher) => {
+    if (!user || !madrasaId) return;
     const num = Number(editSalary);
     if (Number.isNaN(num) || num < 0) return;
+
     const effectiveMonth = editEffectiveMonth || selectedMonth;
+    const nextHistory: SalaryHistoryItem[] = [
+      ...(teacher.salaryHistory || []),
+      {
+        id: `sh-${Date.now()}`,
+        previousAmount: teacher.monthlySalary,
+        newAmount: num,
+        effectiveMonth,
+        changedAt: new Date().toISOString(),
+        note: "মাসিক বেতন এডিট করা হয়েছে",
+      },
+    ];
+    const nextMonthlySalary =
+      effectiveMonth <= selectedMonth ? num : teacher.monthlySalary;
 
-    const nextTeachers = teachers.map((t) => {
-      if (t.id !== id) return t;
-      return {
-        ...t,
-        monthlySalary:
-          effectiveMonth <= selectedMonth ? num : t.monthlySalary,
-        salaryHistory: [
-          ...(t.salaryHistory || []),
-          {
-            id: `sh-${Date.now()}`,
-            previousAmount: t.monthlySalary,
-            newAmount: num,
-            effectiveMonth,
-            changedAt: new Date().toISOString(),
-            note: "মাসিক বেতন এডিট করা হয়েছে",
-          },
-        ],
+    setIsSubmitting(true);
+    try {
+      const updatedTeacher: Teacher = {
+        ...teacher,
+        monthlySalary: nextMonthlySalary,
+        salaryHistory: nextHistory,
       };
-    });
 
-    setTeachers(nextTeachers);
-    persistTeachersAndNotify(nextTeachers);
-    setEditingId(null);
-    showNotice("শিক্ষিকার মাসিক বেতন আপডেট হয়েছে।");
+      const { error } = await supabase
+        .from("teachers")
+        .update({
+          monthly_salary: nextMonthlySalary,
+          extra_data: buildTeacherExtraData(updatedTeacher),
+        })
+        .eq("id", teacher.id)
+        .eq("madrasa_id", madrasaId)
+        .eq("owner_id", user.id);
+
+      if (error) throw error;
+
+      await refreshWorkspace();
+      setEditingId(null);
+      showNotice("শিক্ষিকার মাসিক বেতন ডাটাবেজে আপডেট হয়েছে।");
+    } catch (err) {
+      showError(
+        err instanceof Error ? err.message : "বেতন আপডেট করতে সমস্যা হয়েছে।"
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const activeTeachers = teachers.filter((t) => t.status === "active");
-  const cancelledTeachers = teachers.filter((t) => t.status === "cancelled");
+  const activeTeachers = useMemo(
+    () => teachers.filter((t) => t.status === "active"),
+    [teachers]
+  );
+  const cancelledTeachers = useMemo(
+    () => teachers.filter((t) => t.status === "cancelled"),
+    [teachers]
+  );
 
   const filteredTeachers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -333,7 +372,10 @@ export default function TeachersPage() {
       );
   }, [teachers, statusFilter, searchQuery]);
 
-  const visibleTeachers = filteredTeachers.slice(0, visibleCount);
+  const visibleTeachers = useMemo(
+    () => filteredTeachers.slice(0, visibleCount),
+    [filteredTeachers, visibleCount]
+  );
   const hasMore = filteredTeachers.length > visibleCount;
 
   const selectedTeacher = useMemo(
@@ -341,7 +383,6 @@ export default function TeachersPage() {
     [teachers, selectedTeacherId]
   );
 
-  // নির্বাচিত শিক্ষিকার সব মাসের হাজিরা, বেতন-বোনাস ও অপরিশোধিত মাসের হিসাব
   const teacherProfileAnalytics = useMemo(() => {
     if (!selectedTeacher) return null;
 
@@ -530,7 +571,13 @@ export default function TeachersPage() {
           </div>
         )}
 
-        {/* সারসংক্ষেপ কার্ড */}
+        {errorNotice && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-800 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-700 shrink-0" />
+            {errorNotice}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <div className="text-xs font-semibold text-amber-800">
@@ -558,7 +605,6 @@ export default function TeachersPage() {
           </div>
         </div>
 
-        {/* নতুন শিক্ষিকা যুক্ত ফর্ম */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
@@ -644,16 +690,20 @@ export default function TeachersPage() {
               />
               <button
                 type="submit"
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold px-4 py-2 transition cursor-pointer"
+                disabled={isSubmitting}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-700 hover:bg-amber-800 disabled:opacity-60 text-white text-sm font-semibold px-4 py-2 transition cursor-pointer"
               >
-                <UserPlus className="w-4 h-4" />
+                {isSubmitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <UserPlus className="w-4 h-4" />
+                )}
                 শিক্ষিকা যুক্ত করুন
               </button>
             </div>
           </form>
         </section>
 
-        {/* শিক্ষিকা তালিকা + Load More */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-5">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 border-b border-slate-100 pb-4">
             <div className="flex items-center gap-2">
@@ -784,7 +834,8 @@ export default function TeachersPage() {
                             />
                             <button
                               type="button"
-                              onClick={() => handleSaveSalaryEdit(teacher.id)}
+                              disabled={isSubmitting}
+                              onClick={() => handleSaveSalaryEdit(teacher)}
                               className="p-1 rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 cursor-pointer"
                             >
                               <Check className="w-3.5 h-3.5" />
@@ -878,7 +929,8 @@ export default function TeachersPage() {
                             />
                             <button
                               type="button"
-                              onClick={() => handleCancelTeacher(teacher.id)}
+                              disabled={isSubmitting}
+                              onClick={() => handleCancelTeacher(teacher)}
                               className="px-2.5 py-1 rounded-lg bg-red-700 text-white text-xs font-semibold hover:bg-red-800 cursor-pointer"
                             >
                               বাতিল নিশ্চিত
@@ -894,7 +946,8 @@ export default function TeachersPage() {
                         ) : isCancelled ? (
                           <button
                             type="button"
-                            onClick={() => handleRestoreTeacher(teacher.id)}
+                            disabled={isSubmitting}
+                            onClick={() => handleRestoreTeacher(teacher)}
                             className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
@@ -957,7 +1010,6 @@ export default function TeachersPage() {
         </section>
       </main>
 
-      {/* শিক্ষিকার সম্পূর্ণ প্রোফাইল ও পুরনো সব মাসের হিসাব প্যানেল */}
       {selectedTeacher && teacherProfileAnalytics && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex justify-end"
@@ -967,7 +1019,6 @@ export default function TeachersPage() {
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-3xl bg-white h-full overflow-y-auto border-l border-slate-200 shadow-2xl p-6 sm:p-8 space-y-6"
           >
-            {/* হেডার */}
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1002,7 +1053,6 @@ export default function TeachersPage() {
               </button>
             </div>
 
-            {/* ব্যক্তিগত ও প্রোফাইল তথ্য */}
             <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 space-y-3">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <UserCheck className="w-4 h-4 text-amber-700" />
@@ -1060,7 +1110,6 @@ export default function TeachersPage() {
               )}
             </div>
 
-            {/* মাস ফিল্টার */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-sm font-bold text-slate-900">
                 মাসভিত্তিক হাজিরা ও বেতন ফিল্টার
@@ -1079,7 +1128,6 @@ export default function TeachersPage() {
               </select>
             </div>
 
-            {/* যেসব মাসে বেতন দেওয়া হয়নি / কত টাকা বাকি আছে তার প্রোফাইল হিসাব */}
             <div className="rounded-2xl border border-red-200/80 bg-red-50/25 p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 tabular-nums">
@@ -1124,7 +1172,6 @@ export default function TeachersPage() {
               )}
             </div>
 
-            {/* হাজিরা পরিসংখ্যান */}
             <div className="space-y-3">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <CalendarCheck className="w-4 h-4 text-emerald-700" />
@@ -1166,7 +1213,6 @@ export default function TeachersPage() {
               </div>
             </div>
 
-            {/* বেতন ও বোনাস সারসংক্ষেপ */}
             <div className="space-y-3">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Wallet className="w-4 h-4 text-amber-700" />
@@ -1193,7 +1239,6 @@ export default function TeachersPage() {
                 </div>
               </div>
 
-              {/* মাসভিত্তিক টেবিল */}
               <div className="overflow-x-auto rounded-xl border border-slate-200">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
@@ -1242,7 +1287,6 @@ export default function TeachersPage() {
                 </table>
               </div>
 
-              {/* প্রতিটি লেনদেনের তারিখ ও বার */}
               <div className="space-y-2 pt-1">
                 <div className="text-xs font-bold text-slate-700">
                   বেতন ও বোনাস পরিশোধের তারিখ ও বার
@@ -1292,7 +1336,6 @@ export default function TeachersPage() {
               </div>
             </div>
 
-            {/* হাজিরার বিস্তারিত তারিখ ও বার */}
             <div className="space-y-2">
               <div className="text-xs font-bold text-slate-700">
                 তারিখ ও বার অনুযায়ী হাজিরা লগ
@@ -1355,5 +1398,13 @@ export default function TeachersPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function TeachersPage() {
+  return (
+    <MadrasaWorkspaceProvider>
+      <TeachersPortalContent />
+    </MadrasaWorkspaceProvider>
   );
 }

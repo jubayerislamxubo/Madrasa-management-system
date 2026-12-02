@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -10,142 +10,170 @@ import {
   ListOrdered,
   CheckCircle2,
   AlertTriangle,
+  Loader2,
 } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 import { ExternalExpense } from "@/types/madrasa";
 import {
   formatCurrency,
   formatMonthKey,
   getBanglaDayName,
 } from "@/lib/finance";
+import MadrasaWorkspaceProvider, {
+  useMadrasaWorkspace,
+} from "@/components/MadrasaWorkspaceProvider";
 
-const STORAGE_KEY = "madrasa_management_system_v1";
+function ExternalExpensesContent() {
+  const supabase = useMemo(() => createClient(), []);
+  const { user, madrasaId, workspaceData, refreshWorkspace } =
+    useMadrasaWorkspace();
 
-export default function ExternalExpensesPage() {
+  const { expenses } = workspaceData;
+
   const [selectedMonth, setSelectedMonth] = useState<string>(() =>
     formatMonthKey(new Date())
   );
-  const [expenses, setExpenses] = useState<ExternalExpense[]>([]);
   const [categoryFilter, setCategoryFilter] = useState<string>("সব");
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [isHydrated, setIsHydrated] = useState(false);
 
-  // বাহ্যিক খরচ ফর্ম স্টেট
   const [category, setCategory] = useState<string>("বাজার");
   const [title, setTitle] = useState<string>("");
   const [totalAmount, setTotalAmount] = useState<string>("");
   const [paidAmount, setPaidAmount] = useState<string>("");
-  const [dueReason, setDueReason] = useState<string>("");
   const [expenseDate, setExpenseDate] = useState<string>(() =>
     new Date().toISOString().slice(0, 10)
   );
 
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed.expenses)) {
-          setExpenses(parsed.expenses);
-        }
-      }
-    } catch {
-      // ignore
-    } finally {
-      setIsHydrated(true);
-    }
-  }, []);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [settlingId, setSettlingId] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string>("");
+  const [errorNotice, setErrorNotice] = useState<string>("");
 
-  useEffect(() => {
-    if (!isHydrated) return;
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const existing = raw ? JSON.parse(raw) : {};
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          ...existing,
-          expenses,
-        })
-      );
-    } catch {
-      // ignore
-    }
-  }, [isHydrated, expenses]);
+  const showNotice = (msg: string) => {
+    setErrorNotice("");
+    setActionNotice(msg);
+    setTimeout(() => setActionNotice(""), 3500);
+  };
 
-  const handleAddExpense = (e: React.FormEvent) => {
+  const showError = (msg: string) => {
+    setActionNotice("");
+    setErrorNotice(msg);
+    setTimeout(() => setErrorNotice(""), 4500);
+  };
+
+  const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    const total = Number(totalAmount) || 0;
-    if (!title.trim() || total <= 0) return;
+    if (!user || !madrasaId) return;
+
+    const total = Math.max(0, Number(totalAmount) || 0);
+    const cleanTitle = title.trim();
+    if (!cleanTitle || total <= 0) return;
 
     const paid =
       paidAmount === ""
         ? total
         : Math.min(total, Math.max(0, Number(paidAmount) || 0));
-    const due = Math.max(0, total - paid);
 
-    const newExp: ExternalExpense = {
-      id: `exp-${Date.now()}`,
-      category,
-      title: title.trim(),
-      totalAmount: total,
-      paidAmount: paid,
-      dueAmount: due,
-      dueReason: due > 0 ? dueReason.trim() || "বাকি রয়েছে" : undefined,
-      expenseDate,
-      dayName: getBanglaDayName(expenseDate),
-      settledHistory: [],
-    };
+    const cleanDate =
+      expenseDate && /^\d{4}-\d{2}-\d{2}$/.test(expenseDate)
+        ? expenseDate
+        : new Date().toISOString().slice(0, 10);
+    const monthKey = cleanDate.slice(0, 7) || selectedMonth;
 
-    setExpenses((prev) => [newExp, ...prev]);
-    setTitle("");
-    setTotalAmount("");
-    setPaidAmount("");
-    setDueReason("");
+    setIsSubmitting(true);
+    try {
+      const { error } = await supabase.from("expenses").insert({
+        madrasa_id: madrasaId,
+        owner_id: user.id,
+        month_key: monthKey,
+        category,
+        title: cleanTitle,
+        total_amount: total,
+        paid_amount: paid,
+        expense_date: cleanDate,
+        note: cleanTitle,
+      });
+
+      if (error) throw error;
+
+      await refreshWorkspace();
+      setTitle("");
+      setTotalAmount("");
+      setPaidAmount("");
+      showNotice(`"${cleanTitle}" খরচ ডাটাবেজে সংরক্ষিত হয়েছে।`);
+    } catch (err) {
+      showError(
+        err instanceof Error ? err.message : "খরচ সংরক্ষণ করতে সমস্যা হয়েছে।"
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleSettleDue = (expenseId: string, settleAmt: number) => {
-    const today = new Date().toISOString().slice(0, 10);
-    setExpenses((prev) =>
-      prev.map((exp) => {
-        if (exp.id !== expenseId) return exp;
-        const actual = Math.min(exp.dueAmount, Math.max(0, settleAmt));
-        return {
-          ...exp,
-          paidAmount: exp.paidAmount + actual,
-          dueAmount: Math.max(0, exp.dueAmount - actual),
-          settledHistory: [
-            ...(exp.settledHistory || []),
-            {
-              amount: actual,
-              date: today,
-              dayName: getBanglaDayName(today),
-            },
-          ],
-        };
-      })
-    );
+  const handleSettleDue = async (exp: ExternalExpense) => {
+    if (!user || !madrasaId || exp.dueAmount <= 0) return;
+
+    const nextPaid = exp.totalAmount;
+    setSettlingId(exp.id);
+    try {
+      const { error } = await supabase
+        .from("expenses")
+        .update({
+          paid_amount: nextPaid,
+        })
+        .eq("id", exp.id)
+        .eq("madrasa_id", madrasaId)
+        .eq("owner_id", user.id);
+
+      if (error) throw error;
+
+      await refreshWorkspace();
+      showNotice(`"${exp.title}"-এর বাকি টাকা পরিশোধ দেখানো হয়েছে।`);
+    } catch (err) {
+      showError(
+        err instanceof Error
+          ? err.message
+          : "বাকি পরিশোধ করতে সমস্যা হয়েছে।"
+      );
+    } finally {
+      setSettlingId(null);
+    }
   };
 
   const monthExpenses = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return expenses
-      .filter((e) => e.expenseDate.slice(0, 7) === selectedMonth)
-      .filter((e) => (categoryFilter === "সব" ? true : e.category === categoryFilter))
+      .filter((e) => (e.expenseDate || "").slice(0, 7) === selectedMonth)
       .filter((e) =>
-        `${e.title} ${e.category} ${e.dueReason || ""}`
-          .toLowerCase()
-          .includes(searchQuery.toLowerCase())
+        categoryFilter === "সব" ? true : e.category === categoryFilter
+      )
+      .filter((e) =>
+        !q
+          ? true
+          : `${e.title} ${e.category} ${e.dueReason || ""}`
+              .toLowerCase()
+              .includes(q)
       )
       .sort((a, b) => {
-        const cmp = a.expenseDate.localeCompare(b.expenseDate);
+        const cmp = (a.expenseDate || "").localeCompare(b.expenseDate || "");
         if (cmp !== 0) return cmp;
-        return a.id.localeCompare(b.id);
+        return (a.id || "").localeCompare(b.id || "");
       });
   }, [expenses, selectedMonth, categoryFilter, searchQuery]);
 
   const stats = useMemo(() => {
-    const total = monthExpenses.reduce((s, e) => s + e.totalAmount, 0);
-    const paid = monthExpenses.reduce((s, e) => s + e.paidAmount, 0);
-    const due = monthExpenses.reduce((s, e) => s + e.dueAmount, 0);
+    const total = monthExpenses.reduce(
+      (s, e) => s + (Number(e.totalAmount) || 0),
+      0
+    );
+    const paid = monthExpenses.reduce(
+      (s, e) => s + (Number(e.paidAmount) || 0),
+      0
+    );
+    const due = monthExpenses.reduce(
+      (s, e) => s + (Number(e.dueAmount) || 0),
+      0
+    );
     return { total, paid, due };
   }, [monthExpenses]);
 
@@ -183,7 +211,9 @@ export default function ExternalExpensesPage() {
             <input
               type="month"
               value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
+              onChange={(e) => {
+                if (e.target.value) setSelectedMonth(e.target.value);
+              }}
               className="bg-transparent text-sm font-bold text-slate-900 focus:outline-none tabular-nums"
             />
           </div>
@@ -191,7 +221,20 @@ export default function ExternalExpensesPage() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-        {/* ৩টি সারসংক্ষেপ কার্ড */}
+        {actionNotice && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-900 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            {actionNotice}
+          </div>
+        )}
+
+        {errorNotice && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-800 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-700 shrink-0" />
+            {errorNotice}
+          </div>
+        )}
+
         <section className="grid grid-cols-1 sm:grid-cols-3 gap-4 tabular-nums">
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <div className="text-xs font-bold text-slate-600">
@@ -221,7 +264,6 @@ export default function ExternalExpensesPage() {
           </div>
         </section>
 
-        {/* নতুন বাহ্যিক খরচ যুক্ত করার ফর্ম */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-2xs space-y-4">
           <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
             <PlusCircle className="w-4 h-4 text-slate-800" />
@@ -251,7 +293,7 @@ export default function ExternalExpensesPage() {
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                কিসে খরচ হয়েছে *
+                কিসে খরচ হয়েছে *
               </label>
               <input
                 type="text"
@@ -308,21 +350,25 @@ export default function ExternalExpensesPage() {
             <div className="flex items-end">
               <button
                 type="submit"
-                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold px-4 py-2 transition cursor-pointer"
+                disabled={isSubmitting}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-bold px-4 py-2 transition cursor-pointer"
               >
-                <PlusCircle className="w-4 h-4" />
+                {isSubmitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <PlusCircle className="w-4 h-4" />
+                )}
                 খরচ যুক্ত করুন
               </button>
             </div>
           </form>
         </section>
 
-        {/* সিরিয়াল খরচের তালিকা ও ফিল্টার */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-2xs space-y-4">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 border-b border-slate-100 pb-4">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 tabular-nums">
               <ListOrdered className="w-4 h-4 text-slate-800" />
-              সিরিয়াল খরচের তালিকা ({monthExpenses.length}টি এন্ট্রি)
+              সিরিয়াল খরচের তালিকা ({monthExpenses.length}টি এন্ট্রি)
             </h2>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -356,7 +402,7 @@ export default function ExternalExpensesPage() {
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-xs uppercase text-slate-500 bg-slate-50">
-                  <th className="py-2.5 px-3">সিরিয়াল</th>
+                  <th className="py-2.5 px-3">সিরিয়াল</th>
                   <th className="py-2.5 px-3">খরচের বিবরণ ও খাত</th>
                   <th className="py-2.5 px-3">তারিখ ও বার</th>
                   <th className="py-2.5 px-3 text-right">মোট খরচ</th>
@@ -393,10 +439,13 @@ export default function ExternalExpensesPage() {
                           </span>
                           <button
                             type="button"
-                            onClick={() => handleSettleDue(exp.id, exp.dueAmount)}
-                            className="rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-900 text-[11px] font-bold px-2.5 py-1 transition cursor-pointer"
+                            disabled={settlingId === exp.id}
+                            onClick={() => handleSettleDue(exp)}
+                            className="rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-60 text-emerald-900 text-[11px] font-bold px-2.5 py-1 transition cursor-pointer"
                           >
-                            বাকি শোধ করুন
+                            {settlingId === exp.id
+                              ? "আপডেট হচ্ছে..."
+                              : "বাকি শোধ করুন"}
                           </button>
                         </div>
                       ) : (
@@ -415,7 +464,7 @@ export default function ExternalExpensesPage() {
                       colSpan={6}
                       className="py-8 text-center text-xs text-slate-500"
                     >
-                      এই মাসে কোনো বাহ্যিক খরচের এন্ট্রি পাওয়া যায়নি।
+                      এই মাসে কোনো বাহ্যিক খরচের এন্ট্রি পাওয়া যায়নি।
                     </td>
                   </tr>
                 )}
@@ -425,5 +474,13 @@ export default function ExternalExpensesPage() {
         </section>
       </main>
     </div>
+  );
+}
+
+export default function ExternalExpensesPage() {
+  return (
+    <MadrasaWorkspaceProvider>
+      <ExternalExpensesContent />
+    </MadrasaWorkspaceProvider>
   );
 }

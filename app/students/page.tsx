@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -16,25 +16,35 @@ import {
   ChevronDown,
   ListFilter,
   CheckCircle2,
+  Loader2,
 } from "lucide-react";
-import { Student, StudentFeePayment } from "@/types/madrasa";
+import { createClient } from "@/lib/supabase/client";
+import { SalaryHistoryItem, Student } from "@/types/madrasa";
 import {
   formatCurrency,
   formatMonthKey,
   getStudentFeeForMonth,
   getStudentPreviousDues,
 } from "@/lib/finance";
+import MadrasaWorkspaceProvider, {
+  useMadrasaWorkspace,
+} from "@/components/MadrasaWorkspaceProvider";
 
-const STORAGE_KEY = "madrasa_management_system_v1";
-const INITIAL_PAGE_SIZE = 6;
+const INITIAL_PAGE_SIZE = 10;
 
-export default function StudentsPage() {
+function StudentsPortalContent() {
+  const supabase = useMemo(() => createClient(), []);
+  const { user, madrasaId, workspaceData, refreshWorkspace } =
+    useMadrasaWorkspace();
+
+  const { students, feePayments } = workspaceData;
+
   const [selectedMonth, setSelectedMonth] = useState<string>(() =>
     formatMonthKey(new Date())
   );
-  const [students, setStudents] = useState<Student[]>([]);
-  const [feePayments, setFeePayments] = useState<StudentFeePayment[]>([]);
   const [actionNotice, setActionNotice] = useState<string>("");
+  const [errorNotice, setErrorNotice] = useState<string>("");
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   const [statusFilter, setStatusFilter] = useState<
     "all" | "active" | "cancelled"
@@ -66,182 +76,234 @@ export default function StudentsPage() {
   );
   const [cancelReason, setCancelReason] = useState<string>("");
 
-  const persistAndNotify = (
-    nextStudents: Student[],
-    nextPayments: StudentFeePayment[]
-  ) => {
+  const showNotice = (msg: string) => {
+    setErrorNotice("");
+    setActionNotice(msg);
+    setTimeout(() => setActionNotice(""), 3500);
+  };
+
+  const showError = (msg: string) => {
+    setActionNotice("");
+    setErrorNotice(msg);
+    setTimeout(() => setErrorNotice(""), 4500);
+  };
+
+  const buildStudentExtraData = (stu: Student) => ({
+    name: stu.name,
+    guardianName: stu.guardianName,
+    phone: stu.phone,
+    department: stu.department,
+    isResidential: stu.isResidential,
+    monthlyFee: stu.monthlyFee,
+    joinedDate: stu.joinedDate,
+    status: stu.status,
+    cancelledDate: stu.cancelledDate,
+    cancelReason: stu.cancelReason,
+    feeHistory: stu.feeHistory || [],
+  });
+
+  const handleAddStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !madrasaId) return;
+    const cleanName = name.trim();
+    if (!cleanName) return;
+
+    const feeNum = Math.max(0, Number(monthlyFee) || 0);
+    const effectiveJoinedDate = joinedDate || `${selectedMonth}-01`;
+    const cleanGuardian = guardianName.trim() || "অভিভাবক";
+    const cleanPhone = phone.trim();
+
+    const initialHistory: SalaryHistoryItem[] = [
+      {
+        id: `fh-${Date.now()}`,
+        previousAmount: 0,
+        newAmount: feeNum,
+        effectiveMonth: effectiveJoinedDate.slice(0, 7),
+        changedAt: new Date().toISOString(),
+        note: "নতুন ভর্তি",
+      },
+    ];
+
+    setIsSubmitting(true);
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const existing = raw ? JSON.parse(raw) : {};
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          ...existing,
-          students: nextStudents,
-          feePayments: nextPayments,
-        })
+      const { error } = await supabase.from("students").insert({
+        madrasa_id: madrasaId,
+        owner_id: user.id,
+        full_name: cleanName,
+        guardian_name: cleanGuardian,
+        phone: cleanPhone,
+        student_type: isResidential ? "residential" : "non_residential",
+        monthly_fee: feeNum,
+        admission_date: effectiveJoinedDate,
+        status: "active",
+        extra_data: {
+          name: cleanName,
+          guardianName: cleanGuardian,
+          phone: cleanPhone,
+          department,
+          isResidential,
+          monthlyFee: feeNum,
+          joinedDate: effectiveJoinedDate,
+          status: "active",
+          feeHistory: initialHistory,
+        },
+      });
+
+      if (error) throw error;
+
+      await refreshWorkspace();
+      setName("");
+      setGuardianName("");
+      setPhone("");
+      setMonthlyFee("");
+      showNotice(
+        `নতুন ছাত্রী "${cleanName}" (${formatCurrency(feeNum)}) ডাটাবেজে যুক্ত হয়েছে।`
       );
-      window.dispatchEvent(new Event("madrasa-data-updated"));
-    } catch {
-      // ignore
+    } catch (err) {
+      showError(
+        err instanceof Error
+          ? err.message
+          : "ছাত্রী যুক্ত করতে সমস্যা হয়েছে।"
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
-  const showNotice = (msg: string) => {
-    setActionNotice(msg);
-    setTimeout(() => setActionNotice(""), 3000);
+  const handleCancelStudent = async (student: Student) => {
+    if (!user || !madrasaId) return;
+    const reason = cancelReason.trim() || "বাতিল করা হয়েছে";
+
+    setIsSubmitting(true);
+    try {
+      const updatedStudent: Student = {
+        ...student,
+        status: "cancelled",
+        cancelledDate: cancelDate,
+        cancelReason: reason,
+      };
+
+      const { error } = await supabase
+        .from("students")
+        .update({
+          status: "cancelled",
+          extra_data: buildStudentExtraData(updatedStudent),
+        })
+        .eq("id", student.id)
+        .eq("madrasa_id", madrasaId)
+        .eq("owner_id", user.id);
+
+      if (error) throw error;
+
+      await refreshWorkspace();
+      setCancellingId(null);
+      setCancelReason("");
+      showNotice("ছাত্রীর ভর্তি বাতিল করা হয়েছে এবং হিসাব আপডেট হয়েছে।");
+    } catch (err) {
+      showError(
+        err instanceof Error ? err.message : "ভর্তি বাতিল করতে সমস্যা হয়েছে।"
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  useEffect(() => {
-    const syncFromStorage = () => {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed.students)) setStudents(parsed.students);
-          if (Array.isArray(parsed.feePayments))
-            setFeePayments(parsed.feePayments);
-        }
-      } catch {
-        // ignore
-      }
-    };
+  const handleRestoreStudent = async (student: Student) => {
+    if (!user || !madrasaId) return;
+    setIsSubmitting(true);
+    try {
+      const updatedStudent: Student = {
+        ...student,
+        status: "active",
+        cancelledDate: undefined,
+        cancelReason: undefined,
+      };
 
-    syncFromStorage();
+      const { error } = await supabase
+        .from("students")
+        .update({
+          status: "active",
+          extra_data: buildStudentExtraData(updatedStudent),
+        })
+        .eq("id", student.id)
+        .eq("madrasa_id", madrasaId)
+        .eq("owner_id", user.id);
 
-    const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY) {
-        syncFromStorage();
-      }
-    };
+      if (error) throw error;
 
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        syncFromStorage();
-      }
-    };
-
-    window.addEventListener("storage", handleStorageChange);
-    window.addEventListener("focus", syncFromStorage);
-    window.addEventListener("madrasa-data-updated", syncFromStorage);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      window.removeEventListener("storage", handleStorageChange);
-      window.removeEventListener("focus", syncFromStorage);
-      window.removeEventListener("madrasa-data-updated", syncFromStorage);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, []);
-
-  const handleAddStudent = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanName = name.trim();
-    if (!cleanName) return;
-    const feeNum = Math.max(0, Number(monthlyFee) || 0);
-    const effectiveJoinedDate = joinedDate || `${selectedMonth}-01`;
-
-    const newStu: Student = {
-      id: `stu-${Date.now()}`,
-      name: cleanName,
-      guardianName: guardianName.trim() || "অভিভাবক",
-      phone: phone.trim(),
-      department,
-      isResidential,
-      monthlyFee: feeNum,
-      joinedDate: effectiveJoinedDate,
-      status: "active",
-      feeHistory: [
-        {
-          id: `fh-${Date.now()}`,
-          previousAmount: 0,
-          newAmount: feeNum,
-          effectiveMonth: effectiveJoinedDate.slice(0, 7),
-          changedAt: new Date().toISOString(),
-          note: "নতুন ভর্তি",
-        },
-      ],
-    };
-
-    const nextStudents = [newStu, ...students];
-    setStudents(nextStudents);
-    persistAndNotify(nextStudents, feePayments);
-
-    setName("");
-    setGuardianName("");
-    setPhone("");
-    setMonthlyFee("");
-    showNotice(
-      `নতুন ছাত্রী "${cleanName}" (${formatCurrency(feeNum)}) যুক্ত হয়েছে এবং ড্যাশবোর্ড ও বকেয়া হিসাব আপডেট হয়েছে।`
-    );
+      await refreshWorkspace();
+      showNotice("ছাত্রী পুনরায় সক্রিয় করা হয়েছে।");
+    } catch (err) {
+      showError(
+        err instanceof Error
+          ? err.message
+          : "ছাত্রী পুনরায় সক্রিয় করতে সমস্যা হয়েছে।"
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleCancelStudent = (id: string) => {
-    const nextStudents = students.map((s) =>
-      s.id === id
-        ? {
-            ...s,
-            status: "cancelled" as const,
-            cancelledDate: cancelDate,
-            cancelReason: cancelReason.trim() || "বাতিল করা হয়েছে",
-          }
-        : s
-    );
-    setStudents(nextStudents);
-    persistAndNotify(nextStudents, feePayments);
-    setCancellingId(null);
-    setCancelReason("");
-    showNotice("ছাত্রীর ভর্তি বাতিল করা হয়েছে এবং হিসাব আপডেট হয়েছে।");
-  };
-
-  const handleRestoreStudent = (id: string) => {
-    const nextStudents = students.map((s) =>
-      s.id === id
-        ? {
-            ...s,
-            status: "active" as const,
-            cancelledDate: undefined,
-            cancelReason: undefined,
-          }
-        : s
-    );
-    setStudents(nextStudents);
-    persistAndNotify(nextStudents, feePayments);
-    showNotice("ছাত্রী পুনরায় সক্রিয় করা হয়েছে।");
-  };
-
-  const handleSaveFeeEdit = (id: string) => {
+  const handleSaveFeeEdit = async (student: Student) => {
+    if (!user || !madrasaId) return;
     const num = Number(editFee);
     if (Number.isNaN(num) || num < 0) return;
+
     const effectiveMonth = editEffectiveMonth || selectedMonth;
+    const nextFeeHistory: SalaryHistoryItem[] = [
+      ...(student.feeHistory || []),
+      {
+        id: `fh-${Date.now()}`,
+        previousAmount: student.monthlyFee,
+        newAmount: num,
+        effectiveMonth,
+        changedAt: new Date().toISOString(),
+        note: "মাসিক বেতন এডিট করা হয়েছে",
+      },
+    ];
+    const nextMonthlyFee =
+      effectiveMonth <= selectedMonth ? num : student.monthlyFee;
 
-    const nextStudents = students.map((s) => {
-      if (s.id !== id) return s;
-      return {
-        ...s,
-        monthlyFee: effectiveMonth <= selectedMonth ? num : s.monthlyFee,
-        feeHistory: [
-          ...(s.feeHistory || []),
-          {
-            id: `fh-${Date.now()}`,
-            previousAmount: s.monthlyFee,
-            newAmount: num,
-            effectiveMonth,
-            changedAt: new Date().toISOString(),
-            note: "মাসিক বেতন এডিট করা হয়েছে",
-          },
-        ],
+    setIsSubmitting(true);
+    try {
+      const updatedStudent: Student = {
+        ...student,
+        monthlyFee: nextMonthlyFee,
+        feeHistory: nextFeeHistory,
       };
-    });
 
-    setStudents(nextStudents);
-    persistAndNotify(nextStudents, feePayments);
-    setEditingId(null);
-    showNotice("ছাত্রীর মাসিক বেতন আপডেট হয়েছে।");
+      const { error } = await supabase
+        .from("students")
+        .update({
+          monthly_fee: nextMonthlyFee,
+          extra_data: buildStudentExtraData(updatedStudent),
+        })
+        .eq("id", student.id)
+        .eq("madrasa_id", madrasaId)
+        .eq("owner_id", user.id);
+
+      if (error) throw error;
+
+      await refreshWorkspace();
+      setEditingId(null);
+      showNotice("ছাত্রীর মাসিক বেতন ডাটাবেজে আপডেট হয়েছে।");
+    } catch (err) {
+      showError(
+        err instanceof Error ? err.message : "বেতন আপডেট করতে সমস্যা হয়েছে।"
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const activeStudents = students.filter((s) => s.status === "active");
-  const cancelledStudents = students.filter((s) => s.status === "cancelled");
+  const activeStudents = useMemo(
+    () => students.filter((s) => s.status === "active"),
+    [students]
+  );
+  const cancelledStudents = useMemo(
+    () => students.filter((s) => s.status === "cancelled"),
+    [students]
+  );
 
   const filteredStudents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -261,7 +323,10 @@ export default function StudentsPage() {
       );
   }, [students, statusFilter, deptFilter, searchQuery]);
 
-  const visibleStudents = filteredStudents.slice(0, visibleCount);
+  const visibleStudents = useMemo(
+    () => filteredStudents.slice(0, visibleCount),
+    [filteredStudents, visibleCount]
+  );
   const hasMore = filteredStudents.length > visibleCount;
 
   return (
@@ -310,6 +375,13 @@ export default function StudentsPage() {
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-900 flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
             {actionNotice}
+          </div>
+        )}
+
+        {errorNotice && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-800 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-700 shrink-0" />
+            {errorNotice}
           </div>
         )}
 
@@ -408,9 +480,14 @@ export default function StudentsPage() {
             />
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm font-semibold px-4 py-2 transition cursor-pointer"
+              disabled={isSubmitting}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 disabled:opacity-60 text-white text-sm font-semibold px-4 py-2 transition cursor-pointer"
             >
-              <UserPlus className="w-4 h-4" />
+              {isSubmitting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <UserPlus className="w-4 h-4" />
+              )}
               ছাত্রী যুক্ত করুন
             </button>
           </form>
@@ -551,7 +628,8 @@ export default function StudentsPage() {
                             />
                             <button
                               type="button"
-                              onClick={() => handleSaveFeeEdit(student.id)}
+                              disabled={isSubmitting}
+                              onClick={() => handleSaveFeeEdit(student)}
                               className="p-1 rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 cursor-pointer"
                             >
                               <Check className="w-3.5 h-3.5" />
@@ -635,7 +713,8 @@ export default function StudentsPage() {
                             />
                             <button
                               type="button"
-                              onClick={() => handleCancelStudent(student.id)}
+                              disabled={isSubmitting}
+                              onClick={() => handleCancelStudent(student)}
                               className="px-2.5 py-1 rounded-lg bg-red-700 text-white text-xs font-semibold hover:bg-red-800 cursor-pointer"
                             >
                               বাতিল নিশ্চিত
@@ -651,7 +730,8 @@ export default function StudentsPage() {
                         ) : isCancelled ? (
                           <button
                             type="button"
-                            onClick={() => handleRestoreStudent(student.id)}
+                            disabled={isSubmitting}
+                            onClick={() => handleRestoreStudent(student)}
                             className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
@@ -714,5 +794,13 @@ export default function StudentsPage() {
         </section>
       </main>
     </div>
+  );
+}
+
+export default function StudentsPage() {
+  return (
+    <MadrasaWorkspaceProvider>
+      <StudentsPortalContent />
+    </MadrasaWorkspaceProvider>
   );
 }

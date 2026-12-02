@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -12,78 +12,25 @@ import {
   Users,
 } from "lucide-react";
 import {
-  ExternalExpense,
-  Student,
-  StudentFeePayment,
-  Teacher,
-  TeacherSalaryRecord,
-} from "@/types/madrasa";
-import {
   formatCurrency,
   formatMonthKey,
   getReceivablesList,
   ReceivableItem,
 } from "@/lib/finance";
+import MadrasaWorkspaceProvider, {
+  useMadrasaWorkspace,
+} from "@/components/MadrasaWorkspaceProvider";
 
-const STORAGE_KEY = "madrasa_management_system_v1";
+function DuesListContent() {
+  const { workspaceData } = useMadrasaWorkspace();
+  const { students, teachers, feePayments, teacherRecords, expenses } =
+    workspaceData;
 
-export default function DuesListPage() {
   const [selectedMonth, setSelectedMonth] = useState<string>(() =>
     formatMonthKey(new Date())
   );
-  const [students, setStudents] = useState<Student[]>([]);
-  const [teachers, setTeachers] = useState<Teacher[]>([]);
-  const [feePayments, setFeePayments] = useState<StudentFeePayment[]>([]);
-  const [teacherRecords, setTeacherRecords] = useState<TeacherSalaryRecord[]>([]);
-  const [expenses, setExpenses] = useState<ExternalExpense[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>("");
 
-  useEffect(() => {
-    const syncFromStorage = () => {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed.students)) setStudents(parsed.students);
-        if (Array.isArray(parsed.teachers)) setTeachers(parsed.teachers);
-        if (Array.isArray(parsed.feePayments))
-          setFeePayments(parsed.feePayments);
-        if (Array.isArray(parsed.teacherRecords))
-          setTeacherRecords(parsed.teacherRecords);
-        if (Array.isArray(parsed.expenses)) setExpenses(parsed.expenses);
-      } catch {
-        // স্টোরেজ ত্রুটি হলে ডিফল্ট স্টেট ব্যবহৃত হবে
-      }
-    };
-
-    syncFromStorage();
-
-    const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY) {
-        syncFromStorage();
-      }
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        syncFromStorage();
-      }
-    };
-
-    window.addEventListener("storage", handleStorageChange);
-    window.addEventListener("focus", syncFromStorage);
-    window.addEventListener("madrasa-data-updated", syncFromStorage);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      window.removeEventListener("storage", handleStorageChange);
-      window.removeEventListener("focus", syncFromStorage);
-      window.removeEventListener("madrasa-data-updated", syncFromStorage);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, []);
-
-  // শুধুমাত্র ছাত্রীদের বকেয়া তালিকা
   const studentOnlyReceivables = useMemo(() => {
     return getReceivablesList({
       selectedMonth,
@@ -169,7 +116,6 @@ export default function DuesListPage() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-7 space-y-7">
-        {/* সারসংক্ষেপ কার্ডসমূহ (শুধুমাত্র ছাত্রীদের বকেয়া কেন্দ্রিক) */}
         <section className="grid grid-cols-1 md:grid-cols-3 gap-5 tabular-nums">
           <div className="rounded-2xl border border-red-200/90 bg-red-50/40 p-5 shadow-xs">
             <div className="text-xs font-bold text-red-800">
@@ -201,7 +147,8 @@ export default function DuesListPage() {
                 শিক্ষিকার অপরিশোধিত বেতন
               </div>
               <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                শিক্ষিকাদের কোন মাসে কত টাকা দেওয়া হয়নি তা শিক্ষিকার বেতন পেজ ও প্রোফাইলে দেখা যাবে।
+                শিক্ষিকাদের কোন মাসে কত টাকা দেওয়া হয়নি তা শিক্ষিকার বেতন পেজ ও
+                প্রোফাইলে দেখা যাবে।
               </p>
             </div>
             <Link
@@ -214,7 +161,6 @@ export default function DuesListPage() {
           </div>
         </section>
 
-        {/* সার্চ ও সিরিয়াল বকেয়া তালিকা */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 border-b border-slate-100 pb-4">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 tabular-nums">
@@ -295,5 +241,13 @@ export default function DuesListPage() {
         </section>
       </main>
     </div>
+  );
+}
+
+export default function DuesListPage() {
+  return (
+    <MadrasaWorkspaceProvider>
+      <DuesListContent />
+    </MadrasaWorkspaceProvider>
   );
 }

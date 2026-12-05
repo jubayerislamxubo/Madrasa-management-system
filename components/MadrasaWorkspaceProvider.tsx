@@ -26,6 +26,44 @@ import { getBanglaDayName } from "@/lib/finance";
 import { Building2, Loader2, LogOut, ShieldCheck } from "lucide-react";
 
 const DEFAULT_HELPLINE = "01321901053";
+const MADRASA_TYPE_STORAGE_PREFIX = "madrasa_type_v1_";
+
+export type MadrasaGenderType = "female" | "male";
+
+export interface MadrasaTerminology {
+  madrasaType: MadrasaGenderType;
+  studentSingular: string; // ছাত্রী | ছাত্র
+  studentPlural: string; // ছাত্রীরা | ছাত্ররা
+  studentGenitive: string; // ছাত্রীর | ছাত্রের
+  teacherSingular: string; // শিক্ষিকা | শিক্ষক
+  teacherPlural: string; // শিক্ষিকারা | শিক্ষকরা
+  teacherGenitive: string; // শিক্ষিকার | শিক্ষকের
+}
+
+export function getMadrasaTerminology(
+  madrasaType: MadrasaGenderType
+): MadrasaTerminology {
+  if (madrasaType === "male") {
+    return {
+      madrasaType: "male",
+      studentSingular: "ছাত্র",
+      studentPlural: "ছাত্ররা",
+      studentGenitive: "ছাত্রের",
+      teacherSingular: "শিক্ষক",
+      teacherPlural: "শিক্ষকরা",
+      teacherGenitive: "শিক্ষকের",
+    };
+  }
+  return {
+    madrasaType: "female",
+    studentSingular: "ছাত্রী",
+    studentPlural: "ছাত্রীরা",
+    studentGenitive: "ছাত্রীর",
+    teacherSingular: "শিক্ষিকা",
+    teacherPlural: "শিক্ষিকারা",
+    teacherGenitive: "শিক্ষিকার",
+  };
+}
 
 export interface MadrasaWorkspaceData {
   students: Student[];
@@ -52,6 +90,7 @@ interface MadrasaRow {
   name: string;
   address: string | null;
   helpline: string | null;
+  extra_data?: Record<string, unknown> | null;
 }
 
 interface MadrasaContextValue {
@@ -63,6 +102,8 @@ interface MadrasaContextValue {
   madrasaName: string;
   madrasaAddress: string;
   madrasaHelpline: string;
+  madrasaType: MadrasaGenderType;
+  terminology: MadrasaTerminology;
   workspaceData: MadrasaWorkspaceData;
   isSyncing: boolean;
   refreshWorkspace: () => Promise<void>;
@@ -71,6 +112,7 @@ interface MadrasaContextValue {
     name: string;
     address: string;
     helpline: string;
+    madrasaType?: MadrasaGenderType;
   }) => Promise<void>;
 }
 
@@ -84,6 +126,52 @@ export function useMadrasaWorkspace() {
     );
   }
   return ctx;
+}
+
+function readStoredMadrasaType(madrasaId: string | null): MadrasaGenderType {
+  if (!madrasaId || typeof window === "undefined") return "female";
+  try {
+    const val = window.localStorage.getItem(
+      `${MADRASA_TYPE_STORAGE_PREFIX}${madrasaId}`
+    );
+    return val === "male" ? "male" : "female";
+  } catch {
+    return "female";
+  }
+}
+
+function writeStoredMadrasaType(
+  madrasaId: string | null,
+  madrasaType: MadrasaGenderType
+) {
+  if (!madrasaId || typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      `${MADRASA_TYPE_STORAGE_PREFIX}${madrasaId}`,
+      madrasaType
+    );
+  } catch {
+    // Ignore storage error
+  }
+}
+
+function resolveMadrasaTypeFromRow(
+  row: Record<string, unknown> | null | undefined,
+  fallbackId?: string | null
+): MadrasaGenderType {
+  if (row) {
+    const extra =
+      row.extra_data && typeof row.extra_data === "object"
+        ? (row.extra_data as Record<string, unknown>)
+        : {};
+    if (extra.madrasaType === "male" || row.madrasa_type === "male") {
+      return "male";
+    }
+    if (extra.madrasaType === "female" || row.madrasa_type === "female") {
+      return "female";
+    }
+  }
+  return readStoredMadrasaType(fallbackId ?? null);
 }
 
 function getSafeAvatarUrl(user: User | null): string | null {
@@ -312,10 +400,13 @@ export default function MadrasaWorkspaceProvider({
   const [isSyncing, setIsSyncing] = useState(false);
 
   const [madrasaRow, setMadrasaRow] = useState<MadrasaRow | null>(null);
+  const [madrasaType, setMadrasaType] = useState<MadrasaGenderType>("female");
   const [needsSetup, setNeedsSetup] = useState(false);
   const [setupName, setSetupName] = useState("");
   const [setupAddress, setSetupAddress] = useState("");
   const [setupHelpline, setSetupHelpline] = useState(DEFAULT_HELPLINE);
+  const [setupMadrasaType, setSetupMadrasaType] =
+    useState<MadrasaGenderType>("female");
   const [setupSaving, setSetupSaving] = useState(false);
   const [setupError, setSetupError] = useState("");
 
@@ -414,7 +505,7 @@ export default function MadrasaWorkspaceProvider({
       try {
         const { data: existing, error } = await supabase
           .from("madrasas")
-          .select("id, owner_id, owner_email, name, address, helpline")
+          .select("*")
           .eq("owner_id", authUser.id)
           .maybeSingle();
 
@@ -424,7 +515,13 @@ export default function MadrasaWorkspaceProvider({
 
         if (existing) {
           const row = existing as MadrasaRow;
+          const resolvedType = resolveMadrasaTypeFromRow(
+            existing as Record<string, unknown>,
+            row.id
+          );
+          writeStoredMadrasaType(row.id, resolvedType);
           setMadrasaRow(row);
+          setMadrasaType(resolvedType);
           setNeedsSetup(false);
           await fetchRelationalWorkspace(row.id, authUser.id);
         } else {
@@ -434,6 +531,7 @@ export default function MadrasaWorkspaceProvider({
           setSetupName(suggestedName ? `${suggestedName} — মাদ্রাসা` : "");
           setSetupAddress("");
           setSetupHelpline(DEFAULT_HELPLINE);
+          setSetupMadrasaType("female");
           setNeedsSetup(true);
         }
       } catch (err) {
@@ -532,13 +630,15 @@ export default function MadrasaWorkspaceProvider({
           address: setupAddress.trim(),
           helpline: setupHelpline.trim() || DEFAULT_HELPLINE,
         })
-        .select("id, owner_id, owner_email, name, address, helpline")
+        .select("*")
         .single();
 
       if (error) throw error;
 
       const row = inserted as MadrasaRow;
+      writeStoredMadrasaType(row.id, setupMadrasaType);
       setMadrasaRow(row);
+      setMadrasaType(setupMadrasaType);
       setWorkspaceData(EMPTY_WORKSPACE_DATA);
       setNeedsSetup(false);
     } catch (err) {
@@ -553,8 +653,17 @@ export default function MadrasaWorkspaceProvider({
   };
 
   const updateMadrasaInfo = useCallback(
-    async (info: { name: string; address: string; helpline: string }) => {
+    async (info: {
+      name: string;
+      address: string;
+      helpline: string;
+      madrasaType?: MadrasaGenderType;
+    }) => {
       if (!user || !madrasaRow) return;
+      const nextType = info.madrasaType ?? madrasaType;
+      writeStoredMadrasaType(madrasaRow.id, nextType);
+      setMadrasaType(nextType);
+
       const { data: updated, error } = await supabase
         .from("madrasas")
         .update({
@@ -564,14 +673,14 @@ export default function MadrasaWorkspaceProvider({
         })
         .eq("id", madrasaRow.id)
         .eq("owner_id", user.id)
-        .select("id, owner_id, owner_email, name, address, helpline")
+        .select("*")
         .single();
 
       if (!error && updated) {
         setMadrasaRow(updated as MadrasaRow);
       }
     },
-    [user, madrasaRow, supabase]
+    [user, madrasaRow, madrasaType, supabase]
   );
 
   const signOut = useCallback(async () => {
@@ -584,6 +693,10 @@ export default function MadrasaWorkspaceProvider({
   const userEmail = user?.email || "";
   const userDisplayName = useMemo(() => getDisplayName(user), [user]);
   const userAvatar = useMemo(() => getSafeAvatarUrl(user), [user]);
+  const terminology = useMemo(
+    () => getMadrasaTerminology(madrasaType),
+    [madrasaType]
+  );
 
   if (loadingSession || (user && loadingWorkspace)) {
     return (
@@ -655,6 +768,43 @@ export default function MadrasaWorkspaceProvider({
           <form onSubmit={handleCompleteSetup} className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                মাদ্রাসার ধরন *
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setSetupMadrasaType("female")}
+                  className={`rounded-xl border px-3.5 py-2.5 text-left transition cursor-pointer ${
+                    setupMadrasaType === "female"
+                      ? "border-emerald-700 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-700"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="text-xs font-extrabold">মহিলা মাদ্রাসা</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    ছাত্রী ও শিক্ষিকা ব্যবহৃত হবে
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSetupMadrasaType("male")}
+                  className={`rounded-xl border px-3.5 py-2.5 text-left transition cursor-pointer ${
+                    setupMadrasaType === "male"
+                      ? "border-emerald-700 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-700"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="text-xs font-extrabold">পুরুষ মাদ্রাসা</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    ছাত্র ও শিক্ষক ব্যবহৃত হবে
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
                 মাদ্রাসার নাম *
               </label>
               <input
@@ -720,6 +870,8 @@ export default function MadrasaWorkspaceProvider({
         madrasaName: madrasaRow?.name || "আমার মাদ্রাসা",
         madrasaAddress: madrasaRow?.address || "",
         madrasaHelpline: madrasaRow?.helpline || DEFAULT_HELPLINE,
+        madrasaType,
+        terminology,
         workspaceData,
         isSyncing,
         refreshWorkspace,

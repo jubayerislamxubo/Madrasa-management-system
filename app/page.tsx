@@ -23,15 +23,26 @@ import PeopleManager from "@/components/PeopleManager";
 import AccountsSection from "@/components/AccountsSection";
 import FinancialSummaryPanel from "@/components/FinancialSummaryPanel";
 import MadrasaWorkspaceProvider, {
+  MadrasaGenderType,
   useMadrasaWorkspace,
 } from "@/components/MadrasaWorkspaceProvider";
 
 function MadrasaDashboardContent() {
-  const { madrasaName, workspaceData, isSyncing } = useMadrasaWorkspace();
+  const {
+    madrasaName,
+    madrasaAddress,
+    madrasaHelpline,
+    madrasaType,
+    terminology,
+    updateMadrasaInfo,
+    workspaceData,
+    isSyncing,
+  } = useMadrasaWorkspace();
 
   const [selectedMonth, setSelectedMonth] = useState<string>(() =>
     formatMonthKey(new Date())
   );
+  const [isSwitchingType, setIsSwitchingType] = useState(false);
 
   const {
     students,
@@ -44,6 +55,21 @@ function MadrasaDashboardContent() {
 
   const handleResetCurrentMonth = () => {
     setSelectedMonth(formatMonthKey(new Date()));
+  };
+
+  const handleMadrasaTypeChange = async (nextType: MadrasaGenderType) => {
+    if (nextType === madrasaType || isSwitchingType) return;
+    setIsSwitchingType(true);
+    try {
+      await updateMadrasaInfo({
+        name: madrasaName,
+        address: madrasaAddress,
+        helpline: madrasaHelpline,
+        madrasaType: nextType,
+      });
+    } finally {
+      setIsSwitchingType(false);
+    }
   };
 
   const financialSummary = useMemo(
@@ -78,11 +104,45 @@ function MadrasaDashboardContent() {
               <Building2 className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight truncate">
-                {madrasaName}
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight truncate">
+                  {madrasaName}
+                </h1>
+                <div
+                  role="group"
+                  aria-label="মাদ্রাসার ধরন"
+                  className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold"
+                >
+                  <button
+                    type="button"
+                    disabled={isSwitchingType}
+                    onClick={() => handleMadrasaTypeChange("female")}
+                    className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                      madrasaType === "female"
+                        ? "bg-emerald-800 text-white"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    মহিলা
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSwitchingType}
+                    onClick={() => handleMadrasaTypeChange("male")}
+                    className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                      madrasaType === "male"
+                        ? "bg-emerald-800 text-white"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    পুরুষ
+                  </button>
+                </div>
+              </div>
               <p className="text-xs text-slate-600 mt-0.5 line-clamp-1">
-                ছাত্রী, শিক্ষিকা, হাজিরা, বেতন-বকেয়া, অগ্রিম-বোনাস, বাহ্যিক খরচ ও আয়-ব্যয়ের সমন্বিত প্যানেল
+                {terminology.studentPlural}, {terminology.teacherPlural}, হাজিরা,
+                বেতন-বকেয়া, অগ্রিম-বোনাস, বাহ্যিক খরচ ও আয়-ব্যয়ের সমন্বিত
+                প্যানেল
               </p>
             </div>
           </div>
@@ -94,14 +154,14 @@ function MadrasaDashboardContent() {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200/90 bg-emerald-50/75 hover:bg-emerald-100/80 px-3 py-2 text-xs font-bold text-emerald-950 transition"
               >
                 <GraduationCap className="w-3.5 h-3.5 text-emerald-700" />
-                ছাত্রী পোর্টাল
+                {terminology.studentSingular} পোর্টাল
               </Link>
               <Link
                 href="/teachers"
                 className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200/90 bg-amber-50/75 hover:bg-amber-100/80 px-3 py-2 text-xs font-bold text-amber-950 transition"
               >
                 <Users className="w-3.5 h-3.5 text-amber-700" />
-                শিক্ষিকা পোর্টাল
+                {terminology.teacherSingular} পোর্টাল
               </Link>
             </nav>
 
@@ -164,7 +224,7 @@ function MadrasaDashboardContent() {
               {formatCurrency(financialSummary.totalIncome)}
             </div>
             <p className="mt-2.5 pt-2.5 border-t border-slate-100 text-xs text-slate-500">
-              ছাত্রীদের বেতন আদায় থেকে প্রাপ্ত
+              {terminology.studentGenitive} বেতন আদায় থেকে প্রাপ্ত
             </p>
           </div>
 
@@ -182,7 +242,7 @@ function MadrasaDashboardContent() {
               {formatCurrency(financialSummary.totalExpense)}
             </div>
             <p className="mt-2.5 pt-2.5 border-t border-slate-100 text-xs text-slate-500">
-              শিক্ষিকা বেতন, বোনাস ও বাহ্যিক খরচ
+              {terminology.teacherSingular} বেতন, বোনাস ও বাহ্যিক খরচ
             </p>
           </div>
 
@@ -243,7 +303,7 @@ function MadrasaDashboardContent() {
       <MadrasaFooter
         variant="dashboard"
         brandName={madrasaName}
-        helpline={"01321901053"}
+        helpline={madrasaHelpline || "01321901053"}
         selectedMonth={selectedMonth}
         isSyncing={isSyncing}
         activeStudentCount={activeStudentCount}

@@ -36,7 +36,7 @@ const STATUS_BADGE: Record<TeacherAttendanceStatus, string> = {
 
 function TeacherAttendanceContent() {
   const supabase = useMemo(() => createClient(), []);
-  const { user, madrasaId, workspaceData, refreshWorkspace } =
+  const { user, madrasaId, terminology, workspaceData, refreshWorkspace } =
     useMadrasaWorkspace();
 
   const { teachers, teacherAttendance: records } = workspaceData;
@@ -138,7 +138,7 @@ function TeacherAttendanceContent() {
       setSavedNotice(
         `${attendanceDate} (${dayName || "বার"}) তারিখের ${
           activeTeachers.length
-        } জন শিক্ষিকার হাজিরা ডাটাবেজে সংরক্ষিত হয়েছে।`
+        } জন ${terminology.teacherGenitive} হাজিরা ডাটাবেজে সংরক্ষিত হয়েছে।`
       );
       setTimeout(() => setSavedNotice(""), 3500);
     } catch (err) {
@@ -193,7 +193,8 @@ function TeacherAttendanceContent() {
     return map;
   }, [teachers]);
 
-  const getTeacherName = (id: string) => teacherNameMap[id] || "অজানা শিক্ষিকা";
+  const getTeacherName = (id: string) =>
+    teacherNameMap[id] || `অজানা ${terminology.teacherSingular}`;
 
   const toggleStatusFilter = (status: TeacherAttendanceStatus) => {
     setLogStatusFilter((prev) => (prev === status ? "all" : status));
@@ -217,10 +218,11 @@ function TeacherAttendanceContent() {
               </div>
               <div>
                 <h1 className="text-base sm:text-lg font-extrabold text-slate-900">
-                  শিক্ষিকা হাজিরা
+                  {terminology.teacherSingular} হাজিরা
                 </h1>
                 <p className="text-xs text-slate-500">
-                  তারিখ ও বার অনুযায়ী শিক্ষিকাদের হাজিরা ও মাসিক রেকর্ড
+                  তারিখ ও বার অনুযায়ী {terminology.teacherPlural}র হাজিরা ও
+                  মাসিক রেকর্ড
                 </p>
               </div>
             </div>
@@ -232,7 +234,7 @@ function TeacherAttendanceContent() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/80 hover:bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-950 transition"
             >
               <Users className="w-3.5 h-3.5 text-amber-700" />
-              শিক্ষিকা পোর্টাল
+              {terminology.teacherSingular} পোর্টাল
             </Link>
             <Link
               href="/accounts/teachers"
@@ -337,7 +339,8 @@ function TeacherAttendanceContent() {
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                দৈনিক হাজিরা ({activeTeachers.length} জন সক্রিয় শিক্ষিকা)
+                দৈনিক হাজিরা ({activeTeachers.length} জন সক্রিয়{" "}
+                {terminology.teacherSingular})
               </h2>
               <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
                 তারিখ: {attendanceDate} · বার:{" "}
@@ -451,8 +454,9 @@ function TeacherAttendanceContent() {
 
             {activeTeachers.length === 0 && (
               <div className="py-8 text-center text-xs text-slate-500">
-                কোনো সক্রিয় শিক্ষিকা পাওয়া যায়নি। প্রথমে শিক্ষিকা পোর্টাল থেকে
-                শিক্ষিকা যুক্ত করুন।
+                কোনো সক্রিয় {terminology.teacherSingular} পাওয়া যায়নি। প্রথমে{" "}
+                {terminology.teacherSingular} পোর্টাল থেকে{" "}
+                {terminology.teacherSingular} যুক্ত করুন।
               </div>
             )}
           </div>
@@ -477,8 +481,8 @@ function TeacherAttendanceContent() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 tabular-nums">
               <ListOrdered className="w-4 h-4 text-slate-600" />
-              {selectedMonth} মাসের শিক্ষিকা হাজিরা লগ ({serialLogs.length}টি
-              এন্ট্রি)
+              {selectedMonth} মাসের {terminology.teacherSingular} হাজিরা লগ (
+              {serialLogs.length}টি এন্ট্রি)
             </h2>
 
             {logStatusFilter !== "all" && (
@@ -497,7 +501,7 @@ function TeacherAttendanceContent() {
               <thead>
                 <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
                   <th className="py-2.5 px-3">সিরিয়াল</th>
-                  <th className="py-2.5 px-3">শিক্ষিকা</th>
+                  <th className="py-2.5 px-3">{terminology.teacherSingular}</th>
                   <th className="py-2.5 px-3">তারিখ</th>
                   <th className="py-2.5 px-3">বার</th>
                   <th className="py-2.5 px-3">অবস্থা</th>

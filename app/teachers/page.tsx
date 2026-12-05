@@ -68,7 +68,7 @@ function buildMonthRange(startMonth: string, endMonth: string): string[] {
 
 function TeachersPortalContent() {
   const supabase = useMemo(() => createClient(), []);
-  const { user, madrasaId, workspaceData, refreshWorkspace } =
+  const { user, madrasaId, terminology, workspaceData, refreshWorkspace } =
     useMadrasaWorkspace();
 
   const {
@@ -91,16 +91,16 @@ function TeachersPortalContent() {
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [visibleCount, setVisibleCount] = useState<number>(INITIAL_PAGE_SIZE);
 
-  // নির্বাচিত শিক্ষিকার সম্পূর্ণ প্রোফাইল ও হিস্ট্রি ড্রয়ার
+  // নির্বাচিত শিক্ষিকার/শিক্ষকের সম্পূর্ণ প্রোফাইল ও হিস্ট্রি ড্রয়ার
   const [selectedTeacherId, setSelectedTeacherId] = useState<string | null>(
     null
   );
   const [profileMonthFilter, setProfileMonthFilter] = useState<string>("all");
 
-  // নতুন শিক্ষিকা যুক্ত করার স্টেটসমূহ
+  // নতুন শিক্ষিকা/শিক্ষক যুক্ত করার স্টেটসমূহ
   const [name, setName] = useState("");
   const [fatherName, setFatherName] = useState("");
-  const [designation, setDesignation] = useState("সিনিয়র শিক্ষিকা");
+  const [designation, setDesignation] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
   const [nidNumber, setNidNumber] = useState("");
@@ -158,7 +158,8 @@ function TeachersPortalContent() {
 
     const salNum = Math.max(0, Number(monthlySalary) || 0);
     const effectiveJoinedDate = joinedDate || `${selectedMonth}-01`;
-    const cleanDesignation = designation.trim() || "শিক্ষিকা";
+    const cleanDesignation =
+      designation.trim() || terminology.teacherSingular;
     const cleanPhone = phone.trim();
 
     const initialHistory: SalaryHistoryItem[] = [
@@ -209,11 +210,13 @@ function TeachersPortalContent() {
       setProfileNote("");
       setMonthlySalary("");
       showNotice(
-        `নতুন শিক্ষিকা "${cleanName}" ডাটাবেজে যুক্ত হয়েছে এবং সিঙ্ক হয়েছে।`
+        `নতুন ${terminology.teacherSingular} "${cleanName}" ডাটাবেজে যুক্ত হয়েছে এবং সিঙ্ক হয়েছে।`
       );
     } catch (err) {
       showError(
-        err instanceof Error ? err.message : "শিক্ষিকা যুক্ত করতে সমস্যা হয়েছে।"
+        err instanceof Error
+          ? err.message
+          : `${terminology.teacherSingular} যুক্ত করতে সমস্যা হয়েছে।`
       );
     } finally {
       setIsSubmitting(false);
@@ -248,7 +251,9 @@ function TeachersPortalContent() {
       await refreshWorkspace();
       setCancellingId(null);
       setCancelReason("");
-      showNotice("শিক্ষিকার নিয়োগ বাতিল করা হয়েছে।");
+      showNotice(
+        `${terminology.teacherGenitive} নিয়োগ বাতিল করা হয়েছে।`
+      );
     } catch (err) {
       showError(
         err instanceof Error ? err.message : "নিয়োগ বাতিল করতে সমস্যা হয়েছে।"
@@ -282,12 +287,14 @@ function TeachersPortalContent() {
       if (error) throw error;
 
       await refreshWorkspace();
-      showNotice("শিক্ষিকা পুনরায় সক্রিয় করা হয়েছে।");
+      showNotice(
+        `${terminology.teacherSingular} পুনরায় সক্রিয় করা হয়েছে।`
+      );
     } catch (err) {
       showError(
         err instanceof Error
           ? err.message
-          : "শিক্ষিকা সক্রিয় করতে সমস্যা হয়েছে।"
+          : `${terminology.teacherSingular} সক্রিয় করতে সমস্যা হয়েছে।`
       );
     } finally {
       setIsSubmitting(false);
@@ -336,7 +343,9 @@ function TeachersPortalContent() {
 
       await refreshWorkspace();
       setEditingId(null);
-      showNotice("শিক্ষিকার মাসিক বেতন ডাটাবেজে আপডেট হয়েছে।");
+      showNotice(
+        `${terminology.teacherGenitive} মাসিক বেতন ডাটাবেজে আপডেট হয়েছে।`
+      );
     } catch (err) {
       showError(
         err instanceof Error ? err.message : "বেতন আপডেট করতে সমস্যা হয়েছে।"
@@ -530,10 +539,11 @@ function TeachersPortalContent() {
               </div>
               <div>
                 <h1 className="text-base sm:text-lg font-extrabold text-slate-900">
-                  শিক্ষিকা ব্যবস্থাপনা পোর্টাল
+                  {terminology.teacherSingular} ব্যবস্থাপনা পোর্টাল
                 </h1>
                 <p className="text-xs text-slate-500">
-                  নিয়োগ, বাতিল, বেতন এডিট, সম্পূর্ণ প্রোফাইল ও মাসিক হাজিরা-বেতন ইতিহাস
+                  নিয়োগ, বাতিল, বেতন এডিট, সম্পূর্ণ প্রোফাইল ও মাসিক হাজিরা-বেতন
+                  ইতিহাস
                 </p>
               </div>
             </div>
@@ -545,7 +555,7 @@ function TeachersPortalContent() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-950 transition"
             >
               <CalendarCheck className="w-3.5 h-3.5 text-amber-700" />
-              শিক্ষিকা হাজিরা পেজ
+              {terminology.teacherSingular} হাজিরা পেজ
             </Link>
 
             <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
@@ -581,7 +591,7 @@ function TeachersPortalContent() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <div className="text-xs font-semibold text-amber-800">
-              মোট সক্রিয় শিক্ষিকা
+              মোট সক্রিয় {terminology.teacherSingular}
             </div>
             <div className="text-3xl font-extrabold text-slate-900 mt-1 tabular-nums">
               {activeTeachers.length} জন
@@ -589,7 +599,7 @@ function TeachersPortalContent() {
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <div className="text-xs font-semibold text-slate-600">
-              বাতিলকৃত শিক্ষিকা
+              বাতিলকৃত {terminology.teacherSingular}
             </div>
             <div className="text-3xl font-extrabold text-slate-700 mt-1 tabular-nums">
               {cancelledTeachers.length} জন
@@ -609,10 +619,11 @@ function TeachersPortalContent() {
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <UserPlus className="w-4 h-4 text-amber-700" />
-              নতুন শিক্ষিকা যুক্ত করুন
+              নতুন {terminology.teacherSingular} যুক্ত করুন
             </h2>
             <span className="text-[11px] text-slate-500">
-              শিক্ষিকার নামে ক্লিক করলে প্রোফাইল, বাকি মাস ও সম্পূর্ণ হিসাব দেখা যাবে
+              {terminology.teacherGenitive} নামে ক্লিক করলে প্রোফাইল, বাকি মাস ও
+              সম্পূর্ণ হিসাব দেখা যাবে
             </span>
           </div>
 
@@ -623,7 +634,7 @@ function TeachersPortalContent() {
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="শিক্ষিকার নাম *"
+                placeholder={`${terminology.teacherGenitive} নাম *`}
                 className="px-3.5 py-2 text-sm rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:border-amber-700 focus:outline-none"
               />
               <input
@@ -637,7 +648,7 @@ function TeachersPortalContent() {
                 type="text"
                 value={designation}
                 onChange={(e) => setDesignation(e.target.value)}
-                placeholder="পদবি (যেমন: সিনিয়র শিক্ষিকা)"
+                placeholder={`পদবি (যেমন: সিনিয়র ${terminology.teacherSingular})`}
                 className="px-3.5 py-2 text-sm rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:border-amber-700 focus:outline-none"
               />
               <input
@@ -698,7 +709,7 @@ function TeachersPortalContent() {
                 ) : (
                   <UserPlus className="w-4 h-4" />
                 )}
-                শিক্ষিকা যুক্ত করুন
+                {terminology.teacherSingular} যুক্ত করুন
               </button>
             </div>
           </form>
@@ -709,7 +720,7 @@ function TeachersPortalContent() {
             <div className="flex items-center gap-2">
               <ListFilter className="w-4 h-4 text-slate-600" />
               <h2 className="text-base font-bold text-slate-900 tabular-nums">
-                শিক্ষিকা তালিকা ({visibleTeachers.length} /{" "}
+                {terminology.teacherSingular} তালিকা ({visibleTeachers.length} /{" "}
                 {filteredTeachers.length} জন দেখাচ্ছে)
               </h2>
             </div>
@@ -757,7 +768,9 @@ function TeachersPortalContent() {
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-xs uppercase text-slate-500 bg-slate-50">
-                  <th className="py-3 px-3">শিক্ষিকা ও পদবি</th>
+                  <th className="py-3 px-3">
+                    {terminology.teacherSingular} ও পদবি
+                  </th>
                   <th className="py-3 px-3">মাসিক বেতন ({selectedMonth})</th>
                   <th className="py-3 px-3">বকেয়া / অগ্রিম / বোনাস</th>
                   <th className="py-3 px-3">অবস্থা</th>
@@ -973,7 +986,7 @@ function TeachersPortalContent() {
                 {visibleTeachers.length === 0 && (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-slate-500">
-                      কোনো শিক্ষিকার তথ্য পাওয়া যায়নি।
+                      কোনো {terminology.teacherGenitive} তথ্য পাওয়া যায়নি।
                     </td>
                   </tr>
                 )}

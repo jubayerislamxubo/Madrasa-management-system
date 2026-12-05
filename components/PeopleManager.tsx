@@ -10,6 +10,10 @@ import {
 } from "lucide-react";
 import { Student, Teacher, TeacherAttendanceRecord } from "@/types/madrasa";
 import { formatMonthKey } from "@/lib/finance";
+import {
+  getMadrasaTerminology,
+  useMadrasaWorkspace,
+} from "@/components/MadrasaWorkspaceProvider";
 
 interface PeopleManagerProps {
   students: Student[];
@@ -22,6 +26,16 @@ export default function PeopleManager({
   teachers,
   attendanceRecords = [],
 }: PeopleManagerProps) {
+  let terminology = getMadrasaTerminology("female");
+  try {
+    const ctx = useMadrasaWorkspace();
+    if (ctx?.terminology) {
+      terminology = ctx.terminology;
+    }
+  } catch {
+    // Fallback to default terminology if rendered outside provider
+  }
+
   const activeStudents = useMemo(
     () => students.filter((s) => s.status === "active"),
     [students]
@@ -64,7 +78,7 @@ export default function PeopleManager({
 
   return (
     <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-      {/* কার্ড ১: মোট সক্রিয় ছাত্রী */}
+      {/* কার্ড ১: মোট সক্রিয় ছাত্রী/ছাত্র */}
       <Link
         href="/students"
         className="group relative overflow-hidden block rounded-2xl border border-emerald-300/85 hover:border-emerald-600 bg-gradient-to-br from-white via-emerald-50/40 to-teal-100/45 p-6 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200"
@@ -74,10 +88,10 @@ export default function PeopleManager({
           <div className="space-y-1">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-900 border border-emerald-300/70">
               <GraduationCap className="w-3.5 h-3.5 text-emerald-800" />
-              ছাত্রী ব্যবস্থাপনা পেজ
+              {terminology.studentSingular} ব্যবস্থাপনা পেজ
             </span>
             <h2 className="text-base font-bold text-slate-800 pt-1">
-              মোট সক্রিয় ছাত্রী
+              মোট সক্রিয় {terminology.studentSingular}
             </h2>
             <div className="flex items-baseline gap-3 pt-1">
               <span className="text-4xl font-extrabold tracking-tight text-emerald-950 tabular-nums">
@@ -104,13 +118,13 @@ export default function PeopleManager({
             <strong className="text-emerald-950">{nonResidentialCount}</strong>
           </span>
           <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-800 text-white px-3 py-1 font-bold group-hover:bg-emerald-900 transition">
-            ছাত্রী পেজে যান
+            {terminology.studentSingular} পেজে যান
             <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
           </span>
         </div>
       </Link>
 
-      {/* কার্ড ২: মোট সক্রিয় শিক্ষিকা ও স্টাফ */}
+      {/* কার্ড ২: মোট সক্রিয় শিক্ষিকা/শিক্ষক ও স্টাফ */}
       <Link
         href="/teachers"
         className="group relative overflow-hidden block rounded-2xl border border-amber-300/90 hover:border-amber-600 bg-gradient-to-br from-white via-amber-50/45 to-orange-100/45 p-6 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200"
@@ -120,10 +134,10 @@ export default function PeopleManager({
           <div className="space-y-1">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-950 border border-amber-300/80">
               <Users className="w-3.5 h-3.5 text-amber-800" />
-              শিক্ষিকা ব্যবস্থাপনা পেজ
+              {terminology.teacherSingular} ব্যবস্থাপনা পেজ
             </span>
             <h2 className="text-base font-bold text-slate-800 pt-1">
-              মোট সক্রিয় শিক্ষিকা ও স্টাফ
+              মোট সক্রিয় {terminology.teacherSingular} ও স্টাফ
             </h2>
             <div className="flex items-baseline gap-3 pt-1">
               <span className="text-4xl font-extrabold tracking-tight text-amber-950 tabular-nums">
@@ -148,13 +162,13 @@ export default function PeopleManager({
             <strong className="text-amber-950">{teachers.length} জন</strong>
           </span>
           <span className="inline-flex items-center gap-1 rounded-lg bg-amber-700 text-white px-3 py-1 font-bold group-hover:bg-amber-800 transition">
-            শিক্ষিকা পেজে যান
+            {terminology.teacherSingular} পেজে যান
             <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
           </span>
         </div>
       </Link>
 
-      {/* কার্ড ৩: শিক্ষিকা হাজিরা */}
+      {/* কার্ড ৩: শিক্ষিকা/শিক্ষক হাজিরা */}
       <Link
         href="/teachers/attendance"
         className="group relative overflow-hidden block rounded-2xl border border-indigo-300/85 hover:border-indigo-600 bg-gradient-to-br from-white via-indigo-50/40 to-sky-100/45 p-6 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 md:col-span-2 xl:col-span-1"
@@ -164,7 +178,7 @@ export default function PeopleManager({
           <div className="space-y-1">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-100 px-3 py-1 text-xs font-bold text-indigo-950 border border-indigo-300/75">
               <CalendarCheck2 className="w-3.5 h-3.5 text-indigo-800" />
-              শিক্ষিকা হাজিরা পেজ
+              {terminology.teacherSingular} হাজিরা পেজ
             </span>
             <h2 className="text-base font-bold text-slate-800 pt-1">
               মাসিক হাজিরা রেকর্ড ({currentMonth})

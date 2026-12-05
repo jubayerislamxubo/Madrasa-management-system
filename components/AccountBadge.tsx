@@ -44,6 +44,7 @@ export default function AccountBadge({
   ).trim();
   const safeAvatar = getSafeHttpUrl(avatarUrl ?? workspace.userAvatar);
   const handleLogoutAction = onLogout ?? workspace.signOut;
+  const canLogout = typeof handleLogoutAction === "function";
 
   useEffect(() => {
     setImgError(false);
@@ -55,7 +56,7 @@ export default function AccountBadge({
   const showAvatar = Boolean(safeAvatar) && !imgError;
 
   const onLogoutClick = async () => {
-    if (!handleLogoutAction || loggingOut) return;
+    if (!canLogout || loggingOut) return;
     setLoggingOut(true);
     try {
       await handleLogoutAction();
@@ -119,7 +120,7 @@ export default function AccountBadge({
         </p>
       </div>
 
-      {handleLogoutAction && (
+      {canLogout && (
         <button
           type="button"
           onClick={onLogoutClick}

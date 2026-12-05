@@ -22,6 +22,10 @@ import {
   getReceivablesList,
   getStudentFeeForMonth,
 } from "@/lib/finance";
+import {
+  getMadrasaTerminology,
+  useMadrasaWorkspace,
+} from "@/components/MadrasaWorkspaceProvider";
 
 interface AccountsSectionProps {
   selectedMonth: string;
@@ -40,6 +44,16 @@ export default function AccountsSection({
   teacherRecords,
   expenses,
 }: AccountsSectionProps) {
+  let terminology = getMadrasaTerminology("female");
+  try {
+    const ctx = useMadrasaWorkspace();
+    if (ctx?.terminology) {
+      terminology = ctx.terminology;
+    }
+  } catch {
+    // Fallback to default terminology if rendered outside provider
+  }
+
   const studentCollected = useMemo(
     () =>
       feePayments
@@ -104,7 +118,8 @@ export default function AccountsSection({
               হিসাব-নিকাশ মডিউল ({selectedMonth})
             </h2>
             <p className="text-xs text-slate-600">
-              যেকোনো কার্ডে ক্লিক করে সংশ্লিষ্ট পূর্ণাঙ্গ হিসাব ও সিরিয়াল বিবরণ পেজে যান
+              যেকোনো কার্ডে ক্লিক করে সংশ্লিষ্ট পূর্ণাঙ্গ হিসাব ও সিরিয়াল বিবরণ
+              পেজে যান
             </p>
           </div>
         </div>
@@ -112,7 +127,7 @@ export default function AccountsSection({
 
       {/* ৪টি প্রফেশনাল ও রঙিন হিসাব কার্ড */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {/* কার্ড ১: ছাত্রীর বেতন */}
+        {/* কার্ড ১: ছাত্রীর/ছাত্রের বেতন */}
         <Link
           href="/accounts/students"
           className="group relative overflow-hidden rounded-2xl border border-emerald-300/80 hover:border-emerald-600 bg-gradient-to-br from-white via-emerald-50/35 to-teal-100/40 p-5 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-4"
@@ -122,10 +137,10 @@ export default function AccountsSection({
             <div className="space-y-1">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 border border-emerald-300/70 px-2.5 py-0.5 text-[11px] font-bold text-emerald-950">
                 <GraduationCap className="w-3.5 h-3.5 text-emerald-800" />
-                ছাত্রীর বেতন ও হিস্ট্রি
+                {terminology.studentGenitive} বেতন ও হিস্ট্রি
               </span>
               <h3 className="text-base font-bold text-slate-900 pt-1">
-                ছাত্রীর বেতন
+                {terminology.studentGenitive} বেতন
               </h3>
               <div className="text-2xl font-extrabold text-emerald-950 tabular-nums pt-0.5">
                 {formatCurrency(studentCollected)}
@@ -143,12 +158,12 @@ export default function AccountsSection({
           </div>
 
           <div className="pt-3 border-t border-emerald-200/70 flex items-center justify-between text-xs font-bold text-emerald-900">
-            <span>ছাত্রীভিত্তিক সিরিয়াল হিসাব দেখুন</span>
+            <span>{terminology.studentSingular}ভিত্তিক সিরিয়াল হিসাব দেখুন</span>
             <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
           </div>
         </Link>
 
-        {/* কার্ড ২: শিক্ষিকার বেতন */}
+        {/* কার্ড ২: শিক্ষিকার/শিক্ষকের বেতন */}
         <Link
           href="/accounts/teachers"
           className="group relative overflow-hidden rounded-2xl border border-amber-300/85 hover:border-amber-600 bg-gradient-to-br from-white via-amber-50/40 to-orange-100/40 p-5 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-4"
@@ -161,7 +176,7 @@ export default function AccountsSection({
                 বেতন, বোনাস ও অগ্রিম
               </span>
               <h3 className="text-base font-bold text-slate-900 pt-1">
-                শিক্ষিকার বেতন
+                {terminology.teacherGenitive} বেতন
               </h3>
               <div className="text-2xl font-extrabold text-amber-950 tabular-nums pt-0.5">
                 {formatCurrency(teacherPaidAndBonus.total)}
@@ -179,7 +194,7 @@ export default function AccountsSection({
           </div>
 
           <div className="pt-3 border-t border-amber-200/80 flex items-center justify-between text-xs font-bold text-amber-900">
-            <span>শিক্ষিকা ভিত্তিক সিরিয়াল হিসাব দেখুন</span>
+            <span>{terminology.teacherSingular} ভিত্তিক সিরিয়াল হিসাব দেখুন</span>
             <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
           </div>
         </Link>
@@ -220,7 +235,7 @@ export default function AccountsSection({
           </div>
         </Link>
 
-        {/* কার্ড ৪: পাওনা / বকেয়া তালিকা (ডুপ্লিকেট বড় অঙ্ক এড়িয়ে ক্লিন নেভিগেশন কার্ড) */}
+        {/* কার্ড ৪: পাওনা / বকেয়া তালিকা */}
         <Link
           href="/accounts/dues"
           className="group relative overflow-hidden rounded-2xl border border-rose-200/90 hover:border-rose-500 bg-gradient-to-br from-white via-rose-50/30 to-slate-50 p-5 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-4"
@@ -236,7 +251,8 @@ export default function AccountsSection({
                 পাওনা / বকেয়া তালিকা
               </h3>
               <p className="text-xs leading-relaxed text-slate-600">
-                ছাত্রীদের সিরিয়াল বকেয়া তালিকা যাচাই ও পরিশোধের বিস্তারিত পাতা খুলুন।
+                {terminology.studentPlural}র সিরিয়াল বকেয়া তালিকা যাচাই ও
+                পরিশোধের বিস্তারিত পাতা খুলুন।
               </p>
             </div>
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-rose-700 to-rose-600 text-white shadow-2xs">

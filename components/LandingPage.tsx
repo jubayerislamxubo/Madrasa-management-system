@@ -120,7 +120,7 @@ export default function LandingPage({
                 মাদ্রাসা হিসাব প্যানেল
               </span>
               <span className="text-[11px] font-medium text-slate-500">
-                Cloud Madrasa & Accounts SaaS
+                 মাদ্রাসার জন্য সুরক্ষিত হিসাব/
               </span>
             </div>
           </a>
@@ -154,15 +154,15 @@ export default function LandingPage({
       </header>
 
       <main className="flex-1">
-        {/* Hero + Gmail Login Section */}
+        
         <section className="relative overflow-hidden border-b border-slate-200/80 bg-gradient-to-b from-emerald-950 via-[#0b2720] to-[#f8fafc] pt-12 pb-16 sm:pt-16 sm:pb-20">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-              {/* বাম পাশ: Hero পরিচিতি */}
+              
               <div className="lg:col-span-7 text-white space-y-6">
                 <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-900/50 px-3.5 py-1 text-xs font-semibold text-emerald-200">
                   <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                  প্রতিটি মাদ্রাসার জন্য সম্পূর্ণ আলাদা ও সুরক্ষিত ক্লাউড হিসাব
+                  প্রতিটি মাদ্রাসার জন্য সম্পূর্ণ আলাদা ও সুরক্ষিত হিসাব
                 </div>
 
                 <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold leading-tight tracking-tight">
@@ -207,7 +207,7 @@ export default function LandingPage({
                 </div>
               </div>
 
-              {/* ডান পাশ: প্রফেশনাল Gmail Login Card */}
+              
               <div id="login-card" className="lg:col-span-5">
                 <div className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xl">
                   <div className="flex items-center justify-between gap-2 pb-5 border-b border-slate-100">
@@ -291,7 +291,7 @@ export default function LandingPage({
           </div>
         </section>
 
-        {/* About Section */}
+        
         <section
           id="about"
           className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-14 sm:py-16"
@@ -355,7 +355,7 @@ export default function LandingPage({
           </div>
         </section>
 
-        {/* Features UI Cards Section */}
+       
         <section
           id="features"
           className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pb-16 sm:pb-20"

@@ -78,7 +78,7 @@ export default function PeopleManager({
 
   return (
     <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-      {/* কার্ড ১: মোট সক্রিয় ছাত্রী/ছাত্র */}
+      
       <Link
         href="/students"
         className="group relative overflow-hidden block rounded-2xl border border-emerald-300/85 hover:border-emerald-600 bg-gradient-to-br from-white via-emerald-50/40 to-teal-100/45 p-6 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200"
@@ -124,7 +124,7 @@ export default function PeopleManager({
         </div>
       </Link>
 
-      {/* কার্ড ২: মোট সক্রিয় শিক্ষিকা/শিক্ষক ও স্টাফ */}
+     
       <Link
         href="/teachers"
         className="group relative overflow-hidden block rounded-2xl border border-amber-300/90 hover:border-amber-600 bg-gradient-to-br from-white via-amber-50/45 to-orange-100/45 p-6 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200"
@@ -168,7 +168,7 @@ export default function PeopleManager({
         </div>
       </Link>
 
-      {/* কার্ড ৩: শিক্ষিকা/শিক্ষক হাজিরা */}
+      
       <Link
         href="/teachers/attendance"
         className="group relative overflow-hidden block rounded-2xl border border-indigo-300/85 hover:border-indigo-600 bg-gradient-to-br from-white via-indigo-50/40 to-sky-100/45 p-6 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 md:col-span-2 xl:col-span-1"

@@ -125,7 +125,7 @@ export default function AccountsSection({
         </div>
       </div>
 
-      {/* ৪টি প্রফেশনাল ও রঙিন হিসাব কার্ড */}
+      
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {/* কার্ড ১: ছাত্রীর/ছাত্রের বেতন */}
         <Link
@@ -163,7 +163,7 @@ export default function AccountsSection({
           </div>
         </Link>
 
-        {/* কার্ড ২: শিক্ষিকার/শিক্ষকের বেতন */}
+        
         <Link
           href="/accounts/teachers"
           className="group relative overflow-hidden rounded-2xl border border-amber-300/85 hover:border-amber-600 bg-gradient-to-br from-white via-amber-50/40 to-orange-100/40 p-5 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-4"
@@ -199,7 +199,7 @@ export default function AccountsSection({
           </div>
         </Link>
 
-        {/* কার্ড ৩: বাহ্যিক খরচ */}
+        
         <Link
           href="/accounts/expenses"
           className="group relative overflow-hidden rounded-2xl border border-indigo-200/90 hover:border-indigo-600 bg-gradient-to-br from-white via-slate-50/70 to-indigo-100/45 p-5 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-4"
@@ -235,7 +235,7 @@ export default function AccountsSection({
           </div>
         </Link>
 
-        {/* কার্ড ৪: পাওনা / বকেয়া তালিকা */}
+        
         <Link
           href="/accounts/dues"
           className="group relative overflow-hidden rounded-2xl border border-rose-200/90 hover:border-rose-500 bg-gradient-to-br from-white via-rose-50/30 to-slate-50 p-5 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-4"

@@ -225,7 +225,7 @@ export default function MadrasaFooter({
             )}
           </div>
 
-          {/* কলাম ৪: ক্লাউড ও নিরাপত্তা স্ট্যাটাস */}
+          
           <div className="space-y-3.5 lg:col-span-2">
             <h2 className="flex items-center gap-2 text-sm font-bold text-white">
               <span className="h-4 w-1 rounded-full bg-amber-500" />
@@ -263,7 +263,7 @@ export default function MadrasaFooter({
           </div>
         </div>
 
-        {/* নিচের বটম বার ও ডেভেলপার কার্ড */}
+      
         <div className="flex flex-col items-center justify-between gap-6 border-t border-slate-800/90 pt-6 lg:flex-row">
           <div className="space-y-1 text-center lg:text-left">
             <p className="text-xs text-slate-400 tabular-nums">

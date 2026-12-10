@@ -54,7 +54,7 @@ export default function FinancialSummaryPanel({
         </div>
       </div>
 
-      {/* ১. সঞ্চয় ও লাভ / উদ্বৃত্ত হাইলাইট বক্স */}
+      
       <div
         className={`rounded-2xl border p-4 transition ${
           isSurplus
@@ -96,7 +96,7 @@ export default function FinancialSummaryPanel({
         </p>
       </div>
 
-      {/* ২. মোট আয় বক্স */}
+    
       <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-4 space-y-2.5">
         <div className="flex items-center justify-between border-b border-emerald-200/60 pb-2">
           <span className="text-xs font-extrabold text-emerald-950">
@@ -114,7 +114,7 @@ export default function FinancialSummaryPanel({
         </div>
       </div>
 
-      {/* ৩. মোট ব্যয় বক্স */}
+     
       <div className="rounded-xl border border-amber-200/90 bg-amber-50/35 p-4 space-y-2.5">
         <div className="flex items-center justify-between border-b border-amber-200/70 pb-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-950">
@@ -147,7 +147,7 @@ export default function FinancialSummaryPanel({
         </div>
       </div>
 
-      {/* ৪. বকেয়া ও অগ্রিম অবস্থান বক্স */}
+      
       <div className="rounded-xl border border-red-200/90 bg-red-50/30 p-4 space-y-2.5">
         <div className="flex items-center gap-1.5 border-b border-red-200/70 pb-2 text-xs font-extrabold text-red-900">
           <AlertCircle className="w-3.5 h-3.5 text-red-700" />
